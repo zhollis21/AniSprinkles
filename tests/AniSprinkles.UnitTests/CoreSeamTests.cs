@@ -26,7 +26,6 @@ public class UserFeedbackExtensionsTests
     }
 
     [TestCase(ApiErrorKind.Network)]
-    [TestCase(ApiErrorKind.RateLimited)]
     [TestCase(ApiErrorKind.NotFound)]
     [TestCase(ApiErrorKind.Unknown)]
     public async Task FailureSnackbar_ForEveryOtherKind_KeepsTheFallbackMessageAndTheRetry(ApiErrorKind kind)
@@ -41,6 +40,27 @@ public class UserFeedbackExtensionsTests
 
         Assert.That(feedback.Snackbars, Has.Exactly(1).Items);
         Assert.That(feedback.Snackbars.Single(), Is.EqualTo("Failed to save. Please try again."));
+        Assert.That<Action?>(feedback.LastSnackbarAction, Is.Not.Null);
+
+        feedback.LastSnackbarAction!();
+        Assert.That(retried, Is.True);
+    }
+
+    [Test]
+    public async Task FailureSnackbar_WhenRateLimited_NamesTheCauseAndKeepsTheRetry()
+    {
+        // During a block a retry fails at once (#235), so "please try again" alone invites pointless
+        // taps. It clears within about a minute, though, so unlike an outage the Retry stays.
+        var feedback = new RecordingUserFeedback();
+        var retried = false;
+
+        await feedback.ShowFailureSnackbarAsync(
+            new AniListApiException(ApiErrorKind.RateLimited, "slow down"),
+            "Failed to save. Please try again.",
+            retryAction: () => retried = true);
+
+        Assert.That(feedback.Snackbars, Has.Exactly(1).Items);
+        Assert.That(feedback.Snackbars.Single(), Is.EqualTo("Slow Down a Sec"));
         Assert.That<Action?>(feedback.LastSnackbarAction, Is.Not.Null);
 
         feedback.LastSnackbarAction!();

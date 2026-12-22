@@ -5,23 +5,39 @@ namespace AniSprinkles.Services;
 
 /// <summary>
 /// A <see cref="DelegatingHandler"/> that makes the shared AniList <see cref="HttpClient"/>
-/// rate-limit aware. AniList's GraphQL endpoint runs at ~90 req/min nominal (currently degraded
-/// to ~30/min) with a burst limiter, and replies to overflow with HTTP 429 + a <c>Retry-After</c>
-/// header. This handler:
+/// rate-limit aware. AniList allows 90 units a minute nominally (currently degraded to 30), has a
+/// burst limiter on top, and replies to overflow with HTTP 429 + a <c>Retry-After</c> header. This
+/// handler:
 /// <list type="bullet">
 /// <item>Serializes all outgoing requests through a single <see cref="SemaphoreSlim"/> so we never
 /// trip the burst limiter (sequential requests are naturally spaced by round-trip latency).</item>
-/// <item>Reads <c>X-RateLimit-Remaining</c> / <c>X-RateLimit-Reset</c> and, when the budget is
-/// nearly exhausted, delays the next request until the window resets (adaptive spacing).</item>
 /// <item>On 429, waits <c>Retry-After</c> and retries transparently — but only up to
-/// <see cref="_maxRetries"/> times and only if the wait is under <see cref="_maxAutoRetryWait"/>,
+/// <see cref="_maxRetries"/> times and only if the wait is at most <see cref="_maxAutoRetryWait"/>,
 /// so the UI never hangs. Otherwise it surfaces <see cref="ApiErrorKind.RateLimited"/>.</item>
+/// <item>Until that <c>Retry-After</c> has run out (<see cref="MaxBlock"/> at most), applies the same
+/// cap to every later request: a short remainder is waited out, a longer one fails at once with
+/// <see cref="ApiErrorKind.RateLimited"/> and never reaches the network.</item>
 /// </list>
+/// It does not try to slow down before the limit (#235). Measured signed out in November 2026, the
+/// budget is a fixed 60 s window starting at its first request. A 429 adds no wait beyond the end of
+/// that window, and retrying during it does not extend it. Only a 429 says when the window ends, so
+/// pacing ahead of one would have to guess.
+/// <para>
+/// <c>X-RateLimit-Reset</c> is deliberately not read: it is an absolute time, so it is only as right
+/// as the phone's clock. <c>Retry-After</c> counts from now and points at the same moment.
+/// </para>
 /// All time-based waits go through an injected <see cref="TimeProvider"/> so tests can drive
 /// retry/backoff deterministically with a fake clock.
 /// </summary>
 public sealed class AniListRateLimitHandler : DelegatingHandler
 {
+    /// <summary>
+    /// The longest a 429 can block later requests, matching AniList's 60 s window. It keeps a bad
+    /// <c>Retry-After</c> from locking the app out until it restarts: past it, one request goes
+    /// through to check.
+    /// </summary>
+    private static readonly TimeSpan MaxBlock = TimeSpan.FromSeconds(60);
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TimeProvider _time;
     private readonly ILogger<AniListRateLimitHandler> _logger;
@@ -29,8 +45,9 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
     private readonly TimeSpan _maxAutoRetryWait;
     private readonly TimeSpan _minSpacing;
 
-    // Guarded by _gate (requests are serialized, so a plain field is safe).
+    // Both guarded by _gate (requests are serialized, so plain fields are safe).
     private DateTimeOffset _nextAllowedSend = DateTimeOffset.MinValue;
+    private DateTimeOffset _blockedUntil = DateTimeOffset.MinValue;
 
     public AniListRateLimitHandler(
         TimeProvider timeProvider,
@@ -61,7 +78,7 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
                 await WaitForSlotAsync(cancellationToken).ConfigureAwait(false);
 
                 var response = await base.SendAsync(template.Build(), cancellationToken).ConfigureAwait(false);
-                UpdateSpacingFromHeaders(response);
+                _nextAllowedSend = _time.GetUtcNow() + _minSpacing;
 
                 if (response.StatusCode != HttpStatusCode.TooManyRequests)
                 {
@@ -70,15 +87,14 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
 
                 var retryAfter = GetRetryAfter(response, attempt);
                 response.Dispose();
+                _blockedUntil = _time.GetUtcNow() + (retryAfter < MaxBlock ? retryAfter : MaxBlock);
 
                 if (attempt >= _maxRetries || retryAfter > _maxAutoRetryWait)
                 {
                     _logger.LogWarning(
                         "AniList 429 not auto-retried (attempt {Attempt}, retryAfter {RetryAfter}s)",
                         attempt, retryAfter.TotalSeconds);
-                    throw new AniListApiException(
-                        ApiErrorKind.RateLimited,
-                        "AniList rate limit reached. Please wait a moment and try again.");
+                    throw RateLimited();
                 }
 
                 _logger.LogWarning(
@@ -95,30 +111,40 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
 
     private async Task WaitForSlotAsync(CancellationToken cancellationToken)
     {
-        var wait = _nextAllowedSend - _time.GetUtcNow();
+        var now = _time.GetUtcNow();
+
+        // Neither wait can be longer than what set it, so a longer one means the clock has moved
+        // back since. Left alone it would last as long as the clock moved.
+        var blocked = _blockedUntil - now;
+        if (blocked > MaxBlock)
+        {
+            blocked = TimeSpan.Zero;
+        }
+
+        if (blocked > _maxAutoRetryWait)
+        {
+            _logger.LogWarning(
+                "AniList request refused: still rate limited for {Remaining}s",
+                blocked.TotalSeconds);
+            throw RateLimited();
+        }
+
+        var spacing = _nextAllowedSend - now;
+        if (spacing > _minSpacing)
+        {
+            spacing = _minSpacing;
+        }
+
+        var wait = blocked > spacing ? blocked : spacing;
         if (wait > TimeSpan.Zero)
         {
             await Task.Delay(wait, _time, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private void UpdateSpacingFromHeaders(HttpResponseMessage response)
-    {
-        var next = _time.GetUtcNow() + _minSpacing;
-
-        // When we're about to run dry, hold off until the rate window resets.
-        if (TryGetHeaderLong(response, "X-RateLimit-Remaining", out var remaining) && remaining <= 1
-            && TryGetHeaderLong(response, "X-RateLimit-Reset", out var resetUnix))
-        {
-            var resetAt = DateTimeOffset.FromUnixTimeSeconds(resetUnix);
-            if (resetAt > next)
-            {
-                next = resetAt;
-            }
-        }
-
-        _nextAllowedSend = next;
-    }
+    private static AniListApiException RateLimited() => new(
+        ApiErrorKind.RateLimited,
+        "AniList rate limit reached. Please wait a moment and try again.");
 
     private TimeSpan GetRetryAfter(HttpResponseMessage response, int attempt)
     {
@@ -142,23 +168,6 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
 
         // No usable header — exponential backoff (1s, 2s, 4s, ...).
         return TimeSpan.FromSeconds(Math.Pow(2, attempt));
-    }
-
-    private static bool TryGetHeaderLong(HttpResponseMessage response, string name, out long value)
-    {
-        value = 0;
-        if (response.Headers.TryGetValues(name, out var values))
-        {
-            foreach (var raw in values)
-            {
-                if (long.TryParse(raw, out value))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     protected override void Dispose(bool disposing)

@@ -1079,6 +1079,8 @@ AniSprinkles driver — pwsh .claude/skills/run-app/driver.ps1 <command>
                             scope : next (default) | always | firstn:N | everynth:N
                             -delay <ms>     Latency before the call resolves. For RateLimited
                                             at -layer http this becomes Retry-After instead.
+                                            Over 5000 it also blocks later requests until it
+                                            runs out (60 s at most); 'fault clear' won't lift that.
                             -layer client|http
                                     client (default) decorates IAniListClient and composes
                                     with the CI stubs — a real screen loads, the next call

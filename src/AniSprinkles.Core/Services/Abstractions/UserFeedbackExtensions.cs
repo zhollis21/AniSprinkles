@@ -5,7 +5,9 @@ public static class UserFeedbackExtensions
     /// <summary>
     /// Shows a failure snackbar that adapts to the exception kind: during a service outage the global
     /// banner is already visible, so the snackbar repeats the outage title and omits the Retry action
-    /// (retrying won't work for minutes or hours). All other exception kinds keep the normal retry flow.
+    /// (retrying won't work for minutes or hours). A rate limit keeps the Retry but shows its own title in
+    /// place of the fallback, since a retry fails at once until it clears (#235). All other exception
+    /// kinds keep the normal retry flow.
     /// <para>
     /// Was duplicated verbatim in four page models before #62 moved them into Core.
     /// </para>
@@ -28,8 +30,12 @@ public static class UserFeedbackExtensions
             return feedback.ShowSnackbarAsync(apiEx.UserTitle);
         }
 
+        var message = exception is AniListApiException { Kind: ApiErrorKind.RateLimited } rateLimited
+            ? rateLimited.UserTitle
+            : fallbackMessage;
+
         return retryAction is null
-            ? feedback.ShowSnackbarAsync(fallbackMessage)
-            : feedback.ShowSnackbarAsync(fallbackMessage, retryText, retryAction, duration);
+            ? feedback.ShowSnackbarAsync(message)
+            : feedback.ShowSnackbarAsync(message, retryText, retryAction, duration);
     }
 }

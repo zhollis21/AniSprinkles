@@ -74,7 +74,10 @@ using var network = new HttpClientHandler();
 using var rateLimit = new AniListRateLimitHandler(
     TimeProvider.System,
     new ConsoleLogger<AniListRateLimitHandler>("ratelimit"),
-    minSpacing: options.Spacing)
+    minSpacing: options.Spacing,
+    // Nobody is watching a spinner, so wait out a whole rate-limit window. The app's 5 s cap would
+    // fail every request left in it (#235).
+    maxAutoRetryWait: TimeSpan.FromSeconds(90))
 {
     InnerHandler = network,
 };
@@ -84,7 +87,8 @@ using var rateLimit = new AniListRateLimitHandler(
 // gone out, so the constructor would throw instead of writing anything.
 using var http = new HttpClient(rateLimit)
 {
-    Timeout = TimeSpan.FromSeconds(60),
+    // Covers time spent waiting in the rate-limit handler: three 90 s waits, with room to spare.
+    Timeout = TimeSpan.FromMinutes(5),
     BaseAddress = new Uri("https://graphql.anilist.co"),
 };
 

@@ -177,7 +177,7 @@ public class FaultInjectingHttpHandlerTests
     {
         // The reason this seam exists. `scope next` spends the 429 on the first attempt, so the
         // rate-limit handler waits out Retry-After and the retry reaches the network and succeeds —
-        // rehearsing the adaptive-spacing path without spending real budget against AniList.
+        // rehearsing the retry path without spending real budget against AniList.
         var time = new ManualTimeProvider(Start);
         var state = new FaultState();
         state.Arm(Http(ApiErrorKind.RateLimited, FaultScope.Next, delay: TimeSpan.FromSeconds(2)));
