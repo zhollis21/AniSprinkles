@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-All project conventions live in `AGENTS.md`, imported here because Claude Code does not read it by itself when a `CLAUDE.md` exists:
+Conventions for the whole repo live in `AGENTS.md`, imported here because Claude Code does not read it by itself when a `CLAUDE.md` exists:
 
 @AGENTS.md
 
