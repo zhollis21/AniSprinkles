@@ -6,7 +6,7 @@ All project conventions live in `AGENTS.md`, imported here because Claude Code d
 
 @AGENTS.md
 
-Rules for one area live in `.claude/rules/` and load by themselves when a matching file is touched.
+Rules for one area live in `.claude/rules/` and load when a matching file is opened. If one that applies is not in context, read it.
 
 ## Claude-Specific Notes
 

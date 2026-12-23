@@ -5,7 +5,9 @@ paths:
   - "**/*.props"
   - "**/*.targets"
   - "global.json"
-  - "**/proguard.cfg"
+  - "src/AniSprinkles/MauiProgram.cs"
+  - "src/AniSprinkles/Platforms/Android/**"
+  - "src/**/Sentry*"
   - "src/**/BuildIdentity*"
   - "src/**/MauiAppEnvironment*"
 ---

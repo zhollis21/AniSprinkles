@@ -8,6 +8,8 @@ paths:
   - "src/AniSprinkles/*.cs"
   - "src/AniSprinkles.Core/PageModels/**"
   - "src/AniSprinkles.Core/Converters/**"
+  - "src/AniSprinkles.Core/Models/**"
+  - "src/**/DisplaySettingsSnapshot*"
 ---
 
 # MAUI UI

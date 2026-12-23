@@ -7,6 +7,10 @@ paths:
   - "tools/clone-anilist-list.cs"
   - ".github/workflows/ci-*.yml"
   - "tests/**/*Fixture*"
+  - "tests/**/AdultCanary*"
+  - "tests/**/MutationState*"
+  - "tests/**/AiringTimeRebaser*"
+  - "tests/**/MatureContentFilter*"
 ---
 
 # CI stubs and recorded fixtures (`-p:CiBuild=true`)

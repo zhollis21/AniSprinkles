@@ -2,6 +2,7 @@
 paths:
   - "src/AniSprinkles.Core/PageModels/**"
   - "src/AniSprinkles.Core/Utilities/AppSettings*"
+  - "src/**/DiscoverSectionFetch*"
   - "src/AniSprinkles/Pages/Settings*"
   - "src/AniSprinkles/Views/Settings*"
   - "src/**/AiringNotificationService*"

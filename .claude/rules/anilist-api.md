@@ -1,14 +1,19 @@
 ---
 paths:
   - "src/AniSprinkles.Core/Services/**"
-  - "src/AniSprinkles/Services/**"
   - "src/AniSprinkles.Core/Models/**"
   - "src/AniSprinkles.Core/PageModels/**"
+  - "src/AniSprinkles.Core/Utilities/**"
+  - "src/AniSprinkles/Services/**"
+  - "src/AniSprinkles/MauiProgram.cs"
+  - "src/AniSprinkles/Platforms/Android/AiringCheckWorker.cs"
   - "tools/*anilist*"
+  - ".claude/skills/run-app/**"
 ---
 
 # AniList API
 
+- **Changing a query, a sort or how deep a list pages means re-recording fixtures**, or CI's screenshot job fails with `FIXTURE MISS`. Read `.claude/rules/ci-fixtures.md` first.
 - **Endpoint**: `https://graphql.anilist.co`. Auth: OAuth implicit grant, redirect URI `anisprinkles://auth`, token in `SecureStorage` keys `anilist_access_token` and `anilist_access_token_expires_at`.
 - **Every request must carry a `Referer: https://anilist.co/` header** (#160). AniList rejects any request that has neither a `Referer` nor an `Authorization` header with HTTP 403 — and the body says *"The AniList API has been temporarily disabled due to severe stability issues"*, which `AniListErrorClassifier` reads as an outage marker. So the failure does not present as "we sent a bad request", it presents as a false **"AniList is Down"** banner while AniList is serving other clients normally. A token satisfies the same filter, but cannot be the whole answer: signed-out browsing (Discover, Search, every details page) has no token by definition, and `AiringScheduleFetcher` has none by design. The header is set in **two** places — `AniListClient.SendAsyncCore` and `AiringScheduleFetcher.Fetch` — because the worker deliberately bypasses the client; if a third path to AniList is ever added, it needs its own. `AniListRateLimitHandler` rebuilds requests from a `RequestTemplate` on retry and copies request headers across, so retries keep it; there is a test pinning that.
 - **Signed-in API behaviour can be tested from the desktop, as the test account.** `driver.ps1 dump-token` (#160) writes the dedicated test account's token to `tmp/dev-token.txt`. That file is git-ignored, so it lives in the **main checkout only**: a worktree has to read it from there, at `$(git rev-parse --git-common-dir)/../tmp/dev-token.txt`. The recorder reads the same file. Send the token as a `Bearer` header for read-only probes of how AniList answers a signed-in viewer, where that can differ from signed-out. #199 is the example: for a viewer with Display Adult Content off, AniList filters top-level reads (`Page.media` returns no 18+ titles even when asked for `isAdult: true`, and `Media(id:)` of one returns `404 "Not Found."`), but not nested connections, which return them exactly as signed out. Never print it, log it, or put it in a command line. To find out what the account's settings are, query `Viewer { options { ... } }` rather than assuming.

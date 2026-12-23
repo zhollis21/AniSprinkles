@@ -606,8 +606,9 @@ Confirm the branch name before creating it; it is annoying to rename later.
 Create the branch and carry on: the approved plan is the instruction to
 implement, so start building without asking again. Don't commit and don't push —
 per `AGENTS.md`, those stay separate explicit asks. Run `/self-review` before
-presenting the result. When the user asks for the PR, run `/code-review` first
-(`AGENTS.md`, Before opening a PR).
+presenting the result. When the user asks for the PR, commit, run `/code-review`
+on the branch, and push once its findings are dealt with (`AGENTS.md`, Before
+opening a PR).
 
 ---
 

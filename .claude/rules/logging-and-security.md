@@ -1,11 +1,6 @@
 ---
 paths:
-  - "src/AniSprinkles.Core/Services/**"
-  - "src/AniSprinkles/Services/**"
-  - "src/AniSprinkles/Platforms/**"
-  - "src/AniSprinkles/MauiProgram.cs"
-  - "src/**/*Diagnostics*"
-  - "src/**/SensitiveText*"
+  - "src/**/*.cs"
 ---
 
 # Logging, telemetry and token safety

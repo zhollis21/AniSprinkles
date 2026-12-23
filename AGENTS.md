@@ -8,7 +8,7 @@
 
 ## Area rules
 
-Claude Code loads these by itself when it touches a matching file. Any other agent, and anyone planning work before opening the code, should read the one that applies first.
+Before working in one of these areas, read its file if it is not already in your context. Claude Code loads them by itself when its file tools open a matching file, but not when a file is changed through the shell or while planning before any code is open. Other agents never load them.
 
 | File | Read it before touching |
 | --- | --- |
@@ -154,7 +154,7 @@ After writing code, run through the review checklist in `.claude/skills/self-rev
 
 ### Before opening a PR
 
-Run `/code-review medium` once, with the branch as its target, so the whole diff against `origin/main` is reviewed by a reviewer that has not seen the conversation. `/self-review` does not replace it: the session that wrote the code shares its own blind spots. Then:
+Commit everything and `git fetch origin` first: a branch review compares commits, so uncommitted work comes back clean without having been read. Then run `/code-review medium` once, with the branch as its target, so the whole diff against `origin/main` is reviewed by a reviewer that has not seen the conversation. Push only after its findings are dealt with. `/self-review` does not replace it: the session that wrote the code shares its own blind spots. Then:
 
 1. **Check each finding against the code.** A reviewer asked for problems will always find some.
 2. **Fix the clear bugs**, with a failing test first where one applies. Look for siblings of each one, as `/pr-feedback` Step 2b describes.
