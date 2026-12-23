@@ -100,6 +100,7 @@ dotnet build src/AniSprinkles/AniSprinkles.csproj -c Debug -f net11.0-android -p
 | File                                       | Purpose                                                                                                                    |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
 | [`AGENTS.md`](AGENTS.md)                   | Architecture reference, conventions, build commands, and AI agent instructions                                             |
+| [`.claude/rules/`](.claude/rules/)         | Conventions for one area each (AniList API, UI, tests, CI fixtures and so on), loaded when that area is touched            |
 | [`DEVELOPER_NOTES.md`](DEVELOPER_NOTES.md) | Local dev notes: error simulation, troubleshooting tips                                                                    |
 | [`.claude/skills/`](.claude/skills/)       | Workflow slash commands: `/kickoff`, `/create-issue`, `/run-app`, `/device-debug`, `/self-review`, `/pr-feedback`, `/project-architecture`, `/airing-notifications` |
 | [`.claude/hooks/`](.claude/hooks/)         | Claude Code hooks: `build-on-stop.ps1` builds whatever the session's changes can affect before handing back, and blocks on any error or warning |

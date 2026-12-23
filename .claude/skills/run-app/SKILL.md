@@ -493,7 +493,7 @@ dotnet test tests/AniSprinkles.UITests/AniSprinkles.UITests.csproj -c Debug --te
 
 They need adb, found through `ANDROID_HOME`, `ANDROID_SDK_ROOT` or the PATH — locally, set
 `ANDROID_HOME` to the SDK `driver.ps1 env` reports. They switch tabs with a real `adb shell input tap`,
-because DevFlow's tap on a tab skips a pushed page's `OnNavigatedTo` (AGENTS.md, UI journeys). Use a
+because DevFlow's tap on a tab skips a pushed page's `OnNavigatedTo` (`.claude/rules/testing.md`, UI journeys). Use a
 `-p:CiBuild=true` build: they refuse to run unless signed in as the test account, and the ones
 that move or complete titles skip on any build that does not replay fixtures. About 2 minutes for all 12.
 
