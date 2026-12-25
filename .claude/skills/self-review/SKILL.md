@@ -1,14 +1,14 @@
 ---
 name: self-review
-description: "Run automatically after any code changes in this session. Iterate: fix issues found, then re-run this review, until the review passes clean. Present the summary only when the review is clean. After 5 passes without a clean result, stop and ask the user. Ask the user immediately at any genuine decision point or unexpected discovery before proceeding."
+description: "Run automatically after any code changes in this session. One full pass: fix the clear issues, re-check what the fixes touched, then present a summary that says what was found and fixed. The fresh-eyes review is /code-review, run once before a PR. Ask the user immediately at any genuine decision point or unexpected discovery before proceeding."
 allowed-tools: Read Glob Grep Skill Bash(dotnet *)
 ---
 
 # Review
 
-If issues are found: fix them, then re-run this review from the top. Do not present the summary until the review passes with no issues. Maximum 5 passes — if not clean after 5, stop and ask the user. If at any point you reach a decision where the correct fix is unclear or has significant consequences, stop and ask the user before continuing.
+Make one full pass, fix the clear issues, then re-check only what the fixes touched, with the build and tests green. Do not loop the whole review: the session that wrote the code keeps missing the same things, and the independent look is `/code-review`, run once before the PR opens (`AGENTS.md`, Before opening a PR). If at any point you reach a decision where the correct fix is unclear or has significant consequences, stop and ask the user before continuing.
 
-Review all code written in this session against the checklist below. Fix every issue found before presenting. Do not surface the list of bugs found — present only the clean summary.
+Review all code written in this session against the checklist below. Fix every clear issue before presenting, and keep a short note of each for the summary.
 
 **Run this generatively, not confirmationally.** The failure mode is reading the code and tests you just wrote and asking "does this look right?" — that question can only confirm what is there. It cannot find what is missing, because what is missing is not in the list you are reading. For every checklist item, derive from the code what *should* exist, write that down, and diff it against what does. Items that are binary and greppable (a suppression, a stale reference, an unused using) survive the lazier reading; items needing enumeration — test coverage above all — do not.
 
@@ -91,7 +91,7 @@ Review all code written in this session against the checklist below. Fix every i
 Judge coverage from the API surface, never from the test list. **Full coverage is not the same as tested** — coverage measures which lines *ran*, not which inputs were *considered*, so a page model can be at 100% line coverage and still accept values nobody thought about. Before deciding the tests are thorough, **build the matrix**: every public entry point down one axis, every class of input a caller can actually pass across the other — valid, sentinel (`default`, `null`, the empty collection), boundary (zero, one, one-past-the-last, `MaxValue`), malformed, and stale. Tick the cells that have a real test. Then name the empty cells out loud and decide deliberately which to fill and why the rest can stay empty. An empty cell nobody named is an oversight; an empty cell with a stated reason is a decision.
 
 - New behavior has new tests; changed behavior has updated tests
-- **Bug fixes include a regression test written first and seen to fail.** If the fix landed first anyway, revert it, confirm the test goes red, and restore — that is worth the two minutes (`AGENTS.md`, Build and Test). A test that has never failed is indistinguishable from one asserting the wrong thing
+- **Bug fixes include a regression test written first and seen to fail.** If the fix landed first anyway, revert it, confirm the test goes red, and restore — that is worth the two minutes (`.claude/rules/testing.md`). A test that has never failed is indistinguishable from one asserting the wrong thing
 - **Mutation-check every assertion that protects an invariant that matters.** Break the invariant on purpose — weaken a comparison, delete a guard clause, drop half a compound condition — confirm the test goes red, then restore. This applies to new code, not only to bug fixes: a test that has never been seen to fail may be passing for a reason unrelated to what it claims, and coverage will not reveal that, since the lines still run. Say in the summary which invariants were mutation-checked and what the mutation was
 - Tests cover failure paths, not just the happy path — and *every* failure path the code can take, not one representative sample. Four classifier branches want four cases, not one that happens to hit the first
 - **Destructive operations get their own invalid-input tests, separate from the read operations.** A stale or malformed id that reads the wrong entry is a bug; one that deletes or overwrites an entry is a worse bug, it runs through different code, and afterwards it looks like legitimate behaviour. Testing the read path does not cover the write path
@@ -129,6 +129,10 @@ Judge coverage from the API surface, never from the test list. **Full coverage i
 - After refactors: removed usings, unreferenced private members, unused parameters, orphaned files
 - No commented-out code left behind
 
+**Did we build what was asked?**
+
+- Go back to the issue and the approved plan and check each acceptance criterion, agreed number and out-of-scope line against the diff. `/code-review` looks for bugs in the code, not for a requirement nobody built, so this is the only step that catches one
+
 **Scope discipline**
 
 - Change stays within what the task required — no opportunistic renames, reorders, or unrelated fixups bundled in. If unrelated issues are spotted during the work, note them and consider filing an issue rather than fixing them in the same change
@@ -160,7 +164,7 @@ Judge coverage from the API surface, never from the test list. **Full coverage i
 
 **Documentation**
 
-- Check all repo docs for sections that need updating based on the changes: `README.md`, `AGENTS.md`, `CLAUDE.md`, and any relevant skill files under `.claude/skills/` (e.g. `project-architecture`, `airing-notifications`, `device-debug`)
+- Check all repo docs for sections that need updating based on the changes: `README.md`, `AGENTS.md`, `CLAUDE.md`, the area rules in `.claude/rules/`, and any relevant skill files under `.claude/skills/` (e.g. `project-architecture`, `airing-notifications`, `device-debug`)
 - Look for stale references to architecture, services, conventions, build steps, or patterns touched in this session
 - If updates are needed, make them before presenting the summary
 
@@ -171,6 +175,7 @@ Present:
 1. What was done and why (brief)
 2. Architectural tradeoffs or non-obvious decisions
 3. How the work was verified — which invariants were mutation-checked and what the mutation was, plus any matrix cell left deliberately untested and why; for a visual change, which screen was looked at on device and what it showed
-4. Residual concerns where the right approach is genuinely unclear
+4. What the review found and what was done about it, one line each; "nothing found" if so
+5. Residual concerns where the right approach is genuinely unclear
 
-Do NOT list bugs found and fixed. Do NOT ask for approval on obvious decisions.
+Do NOT ask for approval on obvious decisions.

@@ -159,7 +159,7 @@ that way, and often aren't. Find when the documentation was written and compare
 that to when the issue was filed:
 
 ```bash
-git log --format='%h %ad %s' --date=short -S "<phrase from the doc>" -- AGENTS.md
+git log --format='%h %ad %s' --date=short -S "<phrase from the doc>" -- AGENTS.md .claude/rules
 ```
 
 The distinction that matters: documentation written *after* an issue, by someone
@@ -344,7 +344,7 @@ Check candidate approaches against the conventions that actually bite here:
 - **Navigation** — routes plus lightweight query params, never full objects.
 - **Rate-limit budget** — new AniList reads are expensive. Batch with GraphQL
   aliases where you can, and be honest in the plan about how many requests an
-  approach adds. See the AniList section of `AGENTS.md`.
+  approach adds. See `.claude/rules/anilist-api.md`.
 - **CI fixture counterpart** — any new `IAniListClient` operation, new sort, or
   deeper page needs a recording, or the CI screenshot job fails with
   `FIXTURE MISS` (#134). Re-record with `tools/record-anilist-fixtures.cs`. Better
@@ -606,7 +606,9 @@ Confirm the branch name before creating it; it is annoying to rename later.
 Create the branch and carry on: the approved plan is the instruction to
 implement, so start building without asking again. Don't commit and don't push —
 per `AGENTS.md`, those stay separate explicit asks. Run `/self-review` before
-presenting the result.
+presenting the result. When the user asks for the PR, commit, run `/code-review`
+on the branch, and push once its findings are dealt with (`AGENTS.md`, Before
+opening a PR).
 
 ---
 
@@ -637,3 +639,4 @@ batch is exactly where a closed or superseded one hides.
 - `/device-debug` — on-device diagnostics, when the issue is a bug observed on a device
 - `/run-app` — build, launch, and drive the app to reproduce a bug or verify a fix
 - `/self-review` — the review pass to run after the implementation lands
+- `/code-review` — the built-in fresh-eyes review, run once before the PR opens

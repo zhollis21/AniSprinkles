@@ -362,7 +362,7 @@ work around this.
 ### Voice
 
 Write it as the user's own repo notes. No agent branding, no "I found", no
-attribution footers — `AGENTS.md` line 185 covers issue bodies explicitly, and the
+attribution footers — `AGENTS.md`, Output style, covers issue bodies explicitly, and the
 existing issues are all in first-person-plural repo voice.
 
 ---
