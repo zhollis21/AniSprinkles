@@ -111,7 +111,8 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
 
     private async Task WaitForSlotAsync(CancellationToken cancellationToken)
     {
-        var blocked = Remaining(_block);
+        var blocked = Remaining(ref _block);
+        var spacing = Remaining(ref _spacing);
         if (blocked > _maxAutoRetryWait)
         {
             _logger.LogWarning(
@@ -120,7 +121,6 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
             throw RateLimited();
         }
 
-        var spacing = Remaining(_spacing);
         var wait = blocked > spacing ? blocked : spacing;
         if (wait > TimeSpan.Zero)
         {
@@ -131,15 +131,22 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
     private Hold StartHold(TimeSpan length) => new(length, _time.GetUtcNow(), _time.GetTimestamp());
 
     /// <summary>
-    /// What is left of a hold, zero or less once it is over. Each clock can lag: the wall clock when
-    /// it is set back, the monotonic one while the phone sleeps. So the one that says more time has
-    /// passed is believed.
+    /// What is left of a hold, or zero once it is over. Each clock can lag: the wall clock when it is
+    /// set back, the monotonic one while the phone sleeps. So the one that says more time has passed
+    /// is believed. A hold that is over is cleared, or setting the wall clock back could revive it.
     /// </summary>
-    private TimeSpan Remaining(Hold hold)
+    private TimeSpan Remaining(ref Hold hold)
     {
         var byWallClock = _time.GetUtcNow() - hold.StartedAt;
         var byMonotonicClock = _time.GetElapsedTime(hold.StartedTimestamp);
-        return hold.Length - (byWallClock > byMonotonicClock ? byWallClock : byMonotonicClock);
+        var remaining = hold.Length - (byWallClock > byMonotonicClock ? byWallClock : byMonotonicClock);
+        if (remaining > TimeSpan.Zero)
+        {
+            return remaining;
+        }
+
+        hold = default;
+        return TimeSpan.Zero;
     }
 
     /// <summary>A stretch of time during which requests are held back, and when it began on both clocks.</summary>

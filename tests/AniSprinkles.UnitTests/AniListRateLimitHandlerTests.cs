@@ -373,6 +373,46 @@ public class AniListRateLimitHandlerTests
     }
 
     [Test]
+    public async Task SendAsync_ClockSetBackAfterTheBlockEnded_DoesNotBringItBack()
+    {
+        // The wall clock alone ended the block, so setting it back would leave only the monotonic
+        // clock, which has barely moved.
+        var time = new ManualTimeProvider(Start);
+        var inner = new QueuedHttpMessageHandler(i => i == 0 ? TooMany(37) : Ok());
+        using var invoker = new HttpMessageInvoker(CreateHandler(inner, time));
+        var ct = TestContext.CurrentContext.CancellationToken;
+
+        await AssertRateLimitedAsync(() => invoker.SendAsync(Request(), ct));
+        time.SetClockBy(TimeSpan.FromMinutes(10));
+        await invoker.SendAsync(Request(), ct).WaitAsync(RealTimeLimit, ct);
+        time.Advance(TimeSpan.FromSeconds(1));
+        time.SetClockBy(TimeSpan.FromMinutes(-10));
+
+        var response = await invoker.SendAsync(Request(), ct).WaitAsync(RealTimeLimit, ct);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
+    public async Task SendAsync_ClockSetBackAfterTheSpacingEnded_DoesNotBringItBack()
+    {
+        // The second send fails, so it does not start a new gap of its own to replace the old one.
+        var time = new ManualTimeProvider(Start);
+        var inner = new QueuedHttpMessageHandler(i => i == 1 ? throw new HttpRequestException("offline") : Ok());
+        using var invoker = new HttpMessageInvoker(
+            CreateHandler(inner, time, minSpacing: TimeSpan.FromSeconds(8)));
+        var ct = TestContext.CurrentContext.CancellationToken;
+
+        await invoker.SendAsync(Request(), ct);
+        time.SetClockBy(TimeSpan.FromMinutes(10));
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => invoker.SendAsync(Request(), ct).WaitAsync(RealTimeLimit, ct));
+        time.SetClockBy(TimeSpan.FromMinutes(-10));
+
+        var response = await invoker.SendAsync(Request(), ct).WaitAsync(RealTimeLimit, ct);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
     public async Task SendAsync_ShortRetryAfter_IgnoresAFarAwayReset()
     {
         // The reset is an absolute time compared against the phone's clock, so a skewed clock can
