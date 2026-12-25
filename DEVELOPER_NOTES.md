@@ -58,7 +58,8 @@ Two seams, selected with `-layer`:
 # Synthetic 429 with a 2s Retry-After — the rate-limit handler absorbs it and retries
 driver.ps1 fault any RateLimited next -layer http -delay 2000
 
-# ...and a 6s one, over maxAutoRetryWait, so it surfaces to the user instead
+# ...and a 6s one, over maxAutoRetryWait, so it surfaces to the user instead. Later requests then fail
+# too until 5s or less of it is left (the block lasts 60s at most); `fault clear` does not lift that
 driver.ps1 fault any RateLimited next -layer http -delay 6000
 
 # HTTP 200 carrying a GraphQL errors array, which AniList genuinely does

@@ -31,8 +31,8 @@
 // a request whose fixture already exists is answered from disk without going to AniList at all
 // (unless --force), so a run interrupted by a 429 costs only the fixtures that had not landed yet
 // rather than spending the whole rate-limit budget again. Requests that do go out are spaced through
-// the app's own AniListRateLimitHandler, which honours Retry-After, so the tool throttles itself the
-// same way the app does.
+// the app's own AniListRateLimitHandler, which honours Retry-After. Unlike the app, which fails fast,
+// the tool waits out a whole rate-limit window.
 
 // The file-based-app default turns on the trim/AOT analysers, which flag the reflection-based
 // JsonSerializer calls below. This tool is run by hand from the repo root and is never published,
@@ -96,16 +96,20 @@ using var network = new HttpClientHandler();
 using var rateLimit = new AniListRateLimitHandler(
     TimeProvider.System,
     new ConsoleLogger<AniListRateLimitHandler>("ratelimit"),
-    minSpacing: options.Spacing)
+    minSpacing: options.Spacing,
+    // Nobody is watching a spinner, so wait out a whole rate-limit window. The app's 5 s cap would
+    // fail every request left in it (#235).
+    maxAutoRetryWait: TimeSpan.FromSeconds(90))
 {
     InnerHandler = network,
 };
 using var recording = new RecordingHandler(writer) { InnerHandler = rateLimit };
-using var http = new HttpClient(recording) { Timeout = TimeSpan.FromSeconds(60) };
+// The timeouts cover time spent waiting in the rate-limit handler: three 90 s waits, with room to spare.
+using var http = new HttpClient(recording) { Timeout = TimeSpan.FromMinutes(5) };
 
 // The Ecchi/18+ lookup shares the throttle but not the recorder. It is the recorder's own question,
 // not one the app asks, so it has no business being written down as a fixture.
-using var lookupHttp = new HttpClient(rateLimit, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(60) };
+using var lookupHttp = new HttpClient(rateLimit, disposeHandler: false) { Timeout = TimeSpan.FromMinutes(5) };
 var mature = new MatureLookup(lookupHttp, token);
 
 var client = new AniListClient(
