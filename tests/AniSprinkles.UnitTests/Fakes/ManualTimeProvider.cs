@@ -4,7 +4,9 @@ namespace AniSprinkles.UnitTests.Fakes;
 /// A minimal controllable <see cref="TimeProvider"/> for deterministic time-based tests.
 /// Supports <see cref="GetUtcNow"/> and one-shot timers (which is what
 /// <c>Task.Delay(TimeSpan, TimeProvider, CancellationToken)</c> uses). Call <see cref="Advance"/>
-/// to move the clock forward and fire any due timers synchronously — no real sleeping.
+/// to move the clock forward and fire any due timers synchronously — no real sleeping. Timers and
+/// <see cref="GetTimestamp"/> run on time passed, as real ones do, so <see cref="SetClockBy"/> leaves
+/// them alone.
 ///
 /// Self-contained on purpose: the Microsoft.Extensions.TimeProvider.Testing package isn't part of
 /// this project's restore graph, and we only need a sliver of its behaviour.
@@ -14,10 +16,27 @@ public sealed class ManualTimeProvider : TimeProvider
     private readonly object _lock = new();
     private readonly List<FakeTimer> _timers = [];
     private DateTimeOffset _now;
+    private TimeSpan _elapsed;
 
     public ManualTimeProvider(DateTimeOffset start) => _now = start;
 
     public override DateTimeOffset GetUtcNow() => _now;
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp() => _elapsed.Ticks;
+
+    /// <summary>
+    /// Moves the wall clock without any time passing. Backwards is a clock correction. Forwards is
+    /// also what a sleeping phone looks like when the monotonic clock stops during sleep.
+    /// </summary>
+    public void SetClockBy(TimeSpan by)
+    {
+        lock (_lock)
+        {
+            _now += by;
+        }
+    }
 
     /// <summary>Whether any timer is waiting to fire.</summary>
     public bool HasPendingTimers
@@ -64,12 +83,13 @@ public sealed class ManualTimeProvider : TimeProvider
         lock (_lock)
         {
             _now += by;
+            _elapsed += by;
         }
 
         FakeTimer[] due;
         lock (_lock)
         {
-            due = _timers.Where(t => !t.Disposed && t.DueAt <= _now).ToArray();
+            due = _timers.Where(t => !t.Disposed && t.DueAt <= _elapsed).ToArray();
         }
 
         foreach (var timer in due)
@@ -80,7 +100,7 @@ public sealed class ManualTimeProvider : TimeProvider
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        var timer = new FakeTimer(this, callback, state, _now + dueTime, period);
+        var timer = new FakeTimer(this, callback, state, _elapsed + dueTime, period);
         lock (_lock)
         {
             _timers.Add(timer);
@@ -109,7 +129,7 @@ public sealed class ManualTimeProvider : TimeProvider
         private readonly object? _state;
         private TimeSpan _period;
 
-        public FakeTimer(ManualTimeProvider owner, TimerCallback callback, object? state, DateTimeOffset dueAt, TimeSpan period)
+        public FakeTimer(ManualTimeProvider owner, TimerCallback callback, object? state, TimeSpan dueAt, TimeSpan period)
         {
             _owner = owner;
             _callback = callback;
@@ -118,7 +138,7 @@ public sealed class ManualTimeProvider : TimeProvider
             _period = period;
         }
 
-        public DateTimeOffset DueAt { get; private set; }
+        public TimeSpan DueAt { get; private set; }
 
         public bool Disposed { get; private set; }
 
@@ -137,13 +157,13 @@ public sealed class ManualTimeProvider : TimeProvider
             }
             else
             {
-                DueAt = _owner.GetUtcNow() + _period;
+                DueAt = _owner._elapsed + _period;
             }
         }
 
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
-            DueAt = _owner.GetUtcNow() + dueTime;
+            DueAt = _owner._elapsed + dueTime;
             _period = period;
             return true;
         }

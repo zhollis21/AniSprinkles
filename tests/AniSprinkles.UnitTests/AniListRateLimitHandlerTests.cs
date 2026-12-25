@@ -317,8 +317,30 @@ public class AniListRateLimitHandlerTests
         Assert.That(inner.CallCount, Is.EqualTo(2));
     }
 
+    [TestCase(10)]
+    [TestCase(3600)]
+    public async Task SendAsync_ClockMovedBackDuringABlock_StillEndsItOnTime(int secondsBack)
+    {
+        // Partway through, so a small step leaves a remainder shorter than the block itself and
+        // cannot be told from a normal one by its length.
+        var time = new ManualTimeProvider(Start);
+        var inner = new QueuedHttpMessageHandler(i => i == 0 ? TooMany(37) : Ok());
+        using var invoker = new HttpMessageInvoker(CreateHandler(inner, time));
+        var ct = TestContext.CurrentContext.CancellationToken;
+
+        await AssertRateLimitedAsync(() => invoker.SendAsync(Request(), ct));
+        time.Advance(TimeSpan.FromSeconds(30));
+        time.SetClockBy(TimeSpan.FromSeconds(-secondsBack));
+
+        await AssertRateLimitedAsync(() => invoker.SendAsync(Request(), ct)); // 7 s left
+        time.Advance(TimeSpan.FromSeconds(7));
+
+        var response = await invoker.SendAsync(Request(), ct).WaitAsync(RealTimeLimit, ct);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
     [Test]
-    public async Task SendAsync_ClockMovedBack_DoesNotExtendTheBlock()
+    public async Task SendAsync_ClockMovedBackThenCatchingUp_DoesNotBringTheBlockBack()
     {
         var time = new ManualTimeProvider(Start);
         var inner = new QueuedHttpMessageHandler(i => i == 0 ? TooMany(37) : Ok());
@@ -326,7 +348,25 @@ public class AniListRateLimitHandlerTests
         var ct = TestContext.CurrentContext.CancellationToken;
 
         await AssertRateLimitedAsync(() => invoker.SendAsync(Request(), ct));
-        time.Advance(TimeSpan.FromHours(-1));
+        time.SetClockBy(TimeSpan.FromHours(-1));
+        time.Advance(TimeSpan.FromHours(1)); // the clock reads the moment the block began again
+
+        var response = await invoker.SendAsync(Request(), ct).WaitAsync(RealTimeLimit, ct);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
+    public async Task SendAsync_PhoneSleptThroughTheBlock_LetsTheNextRequestThrough()
+    {
+        // The monotonic clock can stop while the phone sleeps, so on its own it would still be
+        // counting a block that ended minutes ago.
+        var time = new ManualTimeProvider(Start);
+        var inner = new QueuedHttpMessageHandler(i => i == 0 ? TooMany(37) : Ok());
+        using var invoker = new HttpMessageInvoker(CreateHandler(inner, time));
+        var ct = TestContext.CurrentContext.CancellationToken;
+
+        await AssertRateLimitedAsync(() => invoker.SendAsync(Request(), ct));
+        time.SetClockBy(TimeSpan.FromMinutes(10));
 
         var response = await invoker.SendAsync(Request(), ct).WaitAsync(RealTimeLimit, ct);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
@@ -495,10 +535,11 @@ public class AniListRateLimitHandlerTests
         var ct = TestContext.CurrentContext.CancellationToken;
 
         await invoker.SendAsync(Request(), ct);
-        time.Advance(TimeSpan.FromHours(-1));
+        time.SetClockBy(TimeSpan.FromHours(-1));
         var pending = invoker.SendAsync(Request(), ct);
         await time.AdvanceUntilCompleteAsync(pending, TimeSpan.FromSeconds(1));
 
         Assert.That(time.GetUtcNow(), Is.EqualTo(Start.AddHours(-1).AddSeconds(8)));
     }
+
 }

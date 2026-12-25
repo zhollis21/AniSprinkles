@@ -47,10 +47,11 @@ public class UserFeedbackExtensionsTests
     }
 
     [Test]
-    public async Task FailureSnackbar_WhenRateLimited_NamesTheCauseAndKeepsTheRetry()
+    public async Task FailureSnackbar_WhenRateLimited_NamesTheFailureAndTheCauseAndKeepsTheRetry()
     {
         // During a block a retry fails at once (#235), so "please try again" alone invites pointless
-        // taps. It clears within about a minute, though, so unlike an outage the Retry stays.
+        // taps. What failed still has to be said: a Library +1 is undone and has no Retry. A block
+        // clears within about a minute, so unlike an outage the Retry stays.
         var feedback = new RecordingUserFeedback();
         var retried = false;
 
@@ -60,11 +61,28 @@ public class UserFeedbackExtensionsTests
             retryAction: () => retried = true);
 
         Assert.That(feedback.Snackbars, Has.Exactly(1).Items);
-        Assert.That(feedback.Snackbars.Single(), Is.EqualTo("Slow Down a Sec"));
+        Assert.That(feedback.Snackbars.Single(), Is.EqualTo("Failed to save. Give AniList a moment, then try again."));
         Assert.That<Action?>(feedback.LastSnackbarAction, Is.Not.Null);
 
-        feedback.LastSnackbarAction!();
+        feedback.LastSnackbarAction?.Invoke();
         Assert.That(retried, Is.True);
+    }
+
+    [TestCase("Couldn't add Gintama. Please try again.", "Couldn't add Gintama. Give AniList a moment, then try again.")]
+    [TestCase("Please try again. Couldn't move Please try again. Please try again.",
+        "Please try again. Couldn't move Please try again. Give AniList a moment, then try again.")]
+    [TestCase("Slow Down a Sec", "Slow Down a Sec")]
+    [TestCase("", "")]
+    public async Task FailureSnackbar_WhenRateLimited_RewordsOnlyTheClosingAdvice(string fallback, string expected)
+    {
+        // The second case is a title containing the advice itself: only the end may change. Settings
+        // passes the error's own title, which has no advice to reword.
+        var feedback = new RecordingUserFeedback();
+
+        await feedback.ShowFailureSnackbarAsync(new AniListApiException(ApiErrorKind.RateLimited, "slow down"), fallback);
+
+        Assert.That(feedback.Snackbars.Single(), Is.EqualTo(expected));
+        Assert.That<Action?>(feedback.LastSnackbarAction, Is.Null);
     }
 
     [Test]

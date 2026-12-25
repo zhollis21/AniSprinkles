@@ -45,9 +45,9 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
     private readonly TimeSpan _maxAutoRetryWait;
     private readonly TimeSpan _minSpacing;
 
-    // Both guarded by _gate (requests are serialized, so plain fields are safe).
-    private DateTimeOffset _nextAllowedSend = DateTimeOffset.MinValue;
-    private DateTimeOffset _blockedUntil = DateTimeOffset.MinValue;
+    // Guarded by _gate (requests are serialized, so plain fields are safe).
+    private Hold _spacing;
+    private Hold _block;
 
     public AniListRateLimitHandler(
         TimeProvider timeProvider,
@@ -78,7 +78,7 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
                 await WaitForSlotAsync(cancellationToken).ConfigureAwait(false);
 
                 var response = await base.SendAsync(template.Build(), cancellationToken).ConfigureAwait(false);
-                _nextAllowedSend = _time.GetUtcNow() + _minSpacing;
+                _spacing = StartHold(_minSpacing);
 
                 if (response.StatusCode != HttpStatusCode.TooManyRequests)
                 {
@@ -87,7 +87,7 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
 
                 var retryAfter = GetRetryAfter(response, attempt);
                 response.Dispose();
-                _blockedUntil = _time.GetUtcNow() + (retryAfter < MaxBlock ? retryAfter : MaxBlock);
+                _block = StartHold(retryAfter < MaxBlock ? retryAfter : MaxBlock);
 
                 if (attempt >= _maxRetries || retryAfter > _maxAutoRetryWait)
                 {
@@ -111,16 +111,7 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
 
     private async Task WaitForSlotAsync(CancellationToken cancellationToken)
     {
-        var now = _time.GetUtcNow();
-
-        // Neither wait can be longer than what set it, so a longer one means the clock has moved
-        // back since. Left alone it would last as long as the clock moved.
-        var blocked = _blockedUntil - now;
-        if (blocked > MaxBlock)
-        {
-            blocked = TimeSpan.Zero;
-        }
-
+        var blocked = Remaining(_block);
         if (blocked > _maxAutoRetryWait)
         {
             _logger.LogWarning(
@@ -129,18 +120,30 @@ public sealed class AniListRateLimitHandler : DelegatingHandler
             throw RateLimited();
         }
 
-        var spacing = _nextAllowedSend - now;
-        if (spacing > _minSpacing)
-        {
-            spacing = _minSpacing;
-        }
-
+        var spacing = Remaining(_spacing);
         var wait = blocked > spacing ? blocked : spacing;
         if (wait > TimeSpan.Zero)
         {
             await Task.Delay(wait, _time, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    private Hold StartHold(TimeSpan length) => new(length, _time.GetUtcNow(), _time.GetTimestamp());
+
+    /// <summary>
+    /// What is left of a hold, zero or less once it is over. Each clock can lag: the wall clock when
+    /// it is set back, the monotonic one while the phone sleeps. So the one that says more time has
+    /// passed is believed.
+    /// </summary>
+    private TimeSpan Remaining(Hold hold)
+    {
+        var byWallClock = _time.GetUtcNow() - hold.StartedAt;
+        var byMonotonicClock = _time.GetElapsedTime(hold.StartedTimestamp);
+        return hold.Length - (byWallClock > byMonotonicClock ? byWallClock : byMonotonicClock);
+    }
+
+    /// <summary>A stretch of time during which requests are held back, and when it began on both clocks.</summary>
+    private readonly record struct Hold(TimeSpan Length, DateTimeOffset StartedAt, long StartedTimestamp);
 
     private static AniListApiException RateLimited() => new(
         ApiErrorKind.RateLimited,
