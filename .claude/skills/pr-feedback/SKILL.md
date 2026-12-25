@@ -1,14 +1,17 @@
 ---
 name: pr-feedback
 description: "Pull and evaluate open PR review comments for this repository. Use when asked to address PR feedback, review open comments, or work through reviewer notes."
-allowed-tools: Bash(pwsh tools/Get-OpenPrComments.ps1) Bash(pwsh tools/Resolve-PrThread.ps1:*) Bash(gh api repos/:*) Bash(git *) Bash(dotnet *) Read Glob Grep Edit Write AskUserQuestion
+allowed-tools: Bash(pwsh "${CLAUDE_SKILL_DIR}/../../../tools/Get-OpenPrComments.ps1") Bash(pwsh "${CLAUDE_SKILL_DIR}/../../../tools/Resolve-PrThread.ps1":*) Bash(gh api repos/:*) Bash(git *) Bash(dotnet *) Read Glob Grep Edit Write AskUserQuestion
 ---
 
 # PR Feedback
 
 ## PR Comments
 
-!`pwsh tools/Get-OpenPrComments.ps1 && cat tools/pr-comments.md`
+!`pwsh "${CLAUDE_SKILL_DIR}/../../../tools/Get-OpenPrComments.ps1" && cat "${CLAUDE_SKILL_DIR}/../../../tools/pr-comments.md"`
+
+The session may have started outside this repo, such as in its parent folder. Run every
+command below from the checkout that has the PR branch, which may be a worktree.
 
 ## Sync before you evaluate anything
 
@@ -164,7 +167,7 @@ the same on either.
   ```
 - **Resolve a thread** (one standalone call per thread, keyed by that same comment id):
   ```
-  pwsh tools/Resolve-PrThread.ps1 -PullNumber <pr> -CommentId <commentId>
+  pwsh "${CLAUDE_SKILL_DIR}/../../../tools/Resolve-PrThread.ps1" -PullNumber <pr> -CommentId <commentId>
   ```
   `-Unresolve` reopens one.
 

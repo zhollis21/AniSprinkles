@@ -2,7 +2,11 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-See `AGENTS.md` for all project conventions, architecture, build commands, code style, debugging workflow, and working-with-AI-agents rules. Everything there applies here too.
+Conventions for the whole repo live in `AGENTS.md`, imported here because Claude Code does not read it by itself when a `CLAUDE.md` exists:
+
+@AGENTS.md
+
+Rules for one area live in `.claude/rules/` and load when a matching file is opened. If one that applies is not in context, read it.
 
 ## Claude-Specific Notes
 
