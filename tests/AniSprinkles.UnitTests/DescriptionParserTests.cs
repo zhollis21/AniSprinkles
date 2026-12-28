@@ -313,6 +313,23 @@ public class DescriptionParserTests
         Assert.That(result.Prose, Is.Empty);
     }
 
+    // Only one of the two open spoilers is ever closed, so all of it hides up to the last close, the
+    // same as it would if the text had never been split into rows and prose.
+    [TestCase("~!__A:__ one ~!two\nSecret one!~\nSecret two ~!three!~ after")]
+    [TestCase("__A:__ ~!one ~!two\nSecret one!~ after")]
+    // The inner spoiler opens with strikethrough on one line and closes on the next.
+    [TestCase("~!__A:__ one ~!~~two\nSecret one~~!~ Secret two!~ after")]
+    public void Parse_NestedSpoilerSplitAcrossLines_StaysHiddenInTheProse(string input)
+    {
+        var result = DescriptionParser.Parse(input);
+
+        var hidden = SpoilerHtmlProcessor.Process(result.Prose, reveal: false);
+
+        Assert.That(result.Stats.All(s => s.IsRowSpoiler), Is.True);
+        Assert.That(hidden, Does.EndWith("[spoiler]</span> after"));
+        Assert.That(hidden, Does.Not.Contain("Secret").And.Not.Contain("three"));
+    }
+
     [Test]
     public void Parse_SpoilerRowThatNeverCloses_LeavesTheProseAndItsOwnSpoilersAlone()
     {

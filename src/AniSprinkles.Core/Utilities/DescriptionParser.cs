@@ -37,7 +37,6 @@ public static class DescriptionParser
         var proseBuilder = new StringBuilder();
         var foundProse = false;
         var spoilerDepth = 0;
-
         var lineEnd = -1;
 
         foreach (var rawLine in description.Split('\n'))
@@ -80,10 +79,13 @@ public static class DescriptionParser
         var prose = proseBuilder.ToString().Trim();
 
         // A spoiler that opened on a stat row and runs on into the prose left its opening marker on
-        // the row, so the prose needs one of its own to stay hidden. Only for a spoiler the prose really
-        // closes: another would pair with the close of a later spoiler and hide everything before it.
-        var closedInProse = SpoilerMarkup.CountClosed(prose, spoilerDepth);
-        prose = string.Concat(Enumerable.Repeat(SpoilerMarkup.Open, closedInProse)) + prose;
+        // the row, so the prose needs it back to stay hidden. Every level goes back, so that one left
+        // unclosed still hides up to the last close. If the prose closes none of them they stay off, or
+        // they would pair with the close of its own spoilers and hide everything before it.
+        if (SpoilerMarkup.CountClosed(prose, spoilerDepth) > 0)
+        {
+            prose = string.Concat(Enumerable.Repeat(SpoilerMarkup.Open, spoilerDepth)) + prose;
+        }
 
         return new ParsedDescription
         {
@@ -102,7 +104,7 @@ public static class DescriptionParser
     /// </param>
     private static DescriptionStatRow? TryParseStatLine(string line, string following, ref int spoilerDepth)
     {
-        var depthAfter = SpoilerMarkup.DepthAfter(line, spoilerDepth);
+        var depthAfter = SpoilerMarkup.DepthAfter(line, following, spoilerDepth);
         var isRowSpoiler = spoilerDepth > 0;
 
         if (!isRowSpoiler && line.StartsWith(SpoilerMarkup.Open, StringComparison.Ordinal))
@@ -128,7 +130,7 @@ public static class DescriptionParser
         {
             // A spoiler that opens in the value and closes further down can only be hidden in one
             // piece, so the row belongs with the lines it runs on into.
-            if (SpoilerMarkup.CountClosed(following, depthAfter) == depthAfter)
+            if (SpoilerMarkup.CountClosed(following, depthAfter) > 0)
             {
                 return null;
             }

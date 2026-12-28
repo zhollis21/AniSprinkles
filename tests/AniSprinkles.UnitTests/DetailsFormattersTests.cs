@@ -157,6 +157,16 @@ public class SpoilerHtmlProcessorTests
         Assert.That(SpoilerHtmlProcessor.ContainsSpoilers(input), Is.True);
     }
 
+    [TestCase("x ~!bye~!~~~public~~ y", " <s>public</s> y")]
+    [TestCase("x ~!bye~!~~ y", "~ y")]
+    public void Process_TildesAfterATildeEndingSpoiler_DoNotStopItClosing(string input, string visibleAfter)
+    {
+        var hidden = SpoilerHtmlProcessor.Process(input, reveal: false);
+
+        Assert.That(hidden, Does.Contain("[spoiler]").And.Not.Contain("bye"));
+        Assert.That(hidden, Does.EndWith(visibleAfter.TrimStart()));
+    }
+
     [Test]
     public void Process_CloseInsideWhatLooksLikeALabel_StillClosesTheSpoiler()
         => Assert.That(

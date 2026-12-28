@@ -63,10 +63,14 @@ internal static class SpoilerMarkup
         return regions;
     }
 
-    /// <summary>How many spoilers are still open after <paramref name="text"/>.</summary>
+    /// <summary>How many spoilers are still open after <paramref name="line"/>.</summary>
+    /// <param name="following">The text after it, which can settle what a marker on the line means.</param>
     /// <param name="depth">How many were already open before it.</param>
-    public static int DepthAfter(string text, int depth)
-        => Scan(text, depth).Select(marker => marker.DepthAfter).LastOrDefault(depth);
+    public static int DepthAfter(string line, string following, int depth)
+        => Scan(line + following, depth)
+            .TakeWhile(marker => marker.Start < line.Length)
+            .Select(marker => marker.DepthAfter)
+            .LastOrDefault(depth);
 
     /// <summary>
     /// How many of the <paramref name="depth"/> spoilers already open before <paramref name="text"/>
@@ -128,12 +132,15 @@ internal static class SpoilerMarkup
     // "~!~" could be either marker. Inside a spoiler it is nearly always text ending in a tilde
     // ("bye~") and then the close, and reading it as another opening would leave the spoiler unclosed
     // and on show. The exception is a second tilde that isn't itself the start of a marker: that is
-    // "~~", strikethrough at the start of a spoiler inside this one.
+    // "~~", strikethrough at the start of a spoiler inside this one, as long as a close is still to come.
     private static bool IsTildeThenClose(string text, int position)
     {
         var afterClose = position + 1 + Close.Length;
         return StartsWith(text, position + 1, Close)
-            && (afterClose >= text.Length || text[afterClose] != '~' || StartsWith(text, afterClose, Open));
+            && (afterClose >= text.Length
+                || text[afterClose] != '~'
+                || StartsWith(text, afterClose, Open)
+                || text.IndexOf(Close, afterClose, StringComparison.Ordinal) < 0);
     }
 
     private static bool StartsWith(string text, int position, string marker)
