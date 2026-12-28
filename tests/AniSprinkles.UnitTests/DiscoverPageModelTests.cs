@@ -261,6 +261,83 @@ public class DiscoverPageModelTests
         Assert.That(harness.Requests, Is.EqualTo([DiscoverSection.Airing]));
     }
 
+    [Test]
+    public async Task APolicyChangeDuringARefresh_StaysBusyUntilTheReplacementArrives()
+    {
+        var harness = await Harness.OpenedAsync();
+        var old = harness.HoldNext(DiscoverSection.Airing);
+        var refreshing = harness.Model.RefreshCommand.ExecuteAsync(null);
+
+        AppSettings.DisplayAdultContent = true;
+        var replacement = harness.HoldNext(DiscoverSection.Airing);
+        var returning = harness.Model.LoadAsync();
+        old.Release();
+
+        Assert.That(() => harness.Model.IsBusy, Is.True.After(200));
+
+        replacement.Release();
+        await Task.WhenAll(refreshing, returning);
+        Assert.That(harness.Model.IsBusy, Is.False);
+    }
+
+    // ── Leaving the page ─────────────────────────────────────────────
+
+    [Test]
+    public async Task LeavingMidLoad_SendsNoMoreRows_AndComingBackCarriesOn()
+    {
+        var harness = new Harness();
+        await harness.Model.LoadAsync();
+        var trending = harness.HoldNext(DiscoverSection.Trending);
+        var loading = harness.ReportRangeAsync(DiscoverSection.Airing, DiscoverSection.Trending, DiscoverSection.Top);
+
+        harness.Model.PauseLoading();
+        trending.Release();
+        await loading;
+
+        Assert.That(harness.Requests, Is.EqualTo([DiscoverSection.Airing, DiscoverSection.Trending]));
+        Assert.That(harness.Row(DiscoverSection.Trending).HasItems, Is.True);
+
+        await harness.Model.LoadAsync();
+
+        Assert.That(harness.Requests, Is.EqualTo([DiscoverSection.Airing, DiscoverSection.Trending, DiscoverSection.Top]));
+    }
+
+    [Test]
+    public async Task ComingBackBeforeTheRowArrives_CarriesOnWithTheRest()
+    {
+        var harness = await Harness.OpenedAsync();
+        harness.Requests.Clear();
+        var airing = harness.HoldNext(DiscoverSection.Airing);
+        var refreshing = harness.Model.RefreshCommand.ExecuteAsync(null);
+
+        harness.Model.PauseLoading();
+        await harness.Model.LoadAsync();
+        airing.Release();
+        await refreshing;
+
+        Assert.That(harness.Requests, Is.EqualTo([DiscoverSection.Airing, DiscoverSection.Trending, DiscoverSection.Top]));
+    }
+
+    [Test]
+    public async Task LeavingBeforeAnythingIsRequested_SendsNothing_AndDoesNotClaimToBeLoaded()
+    {
+        var harness = new Harness();
+        var auth = harness.GateNextAuthRead();
+        var opening = harness.Model.LoadAsync();
+
+        harness.Model.PauseLoading();
+        auth.Release();
+        await opening;
+
+        Assert.That(harness.Requests, Is.Empty);
+        Assert.That(harness.Model.CurrentState, Is.EqualTo(PageState.InitialLoading));
+
+        await harness.Model.LoadAsync();
+
+        Assert.That(harness.Requests, Is.EqualTo([DiscoverSection.Airing]));
+        Assert.That(harness.Model.CurrentState, Is.EqualTo(PageState.Content));
+    }
+
     // ── Failures ─────────────────────────────────────────────────────
 
     [Test]

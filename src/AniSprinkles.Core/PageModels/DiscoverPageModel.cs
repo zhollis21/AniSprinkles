@@ -61,6 +61,13 @@ public partial class DiscoverPageModel : ObservableObject
     /// page can be fetched under a context the in-progress refresh is about to replace.</summary>
     private bool _refreshEvaluating;
 
+    /// <summary>Counts the loads that raised <see cref="IsBusy"/>, so one that was replaced part-way
+    /// does not lower it while its replacement is still running.</summary>
+    private int _busyLoad;
+
+    /// <summary>True while Discover is off screen: see <see cref="PauseLoading"/>.</summary>
+    private bool _isPaused;
+
     public DiscoverPageModel(
         IAniListClient aniListClient,
         IAuthService authService,
@@ -180,13 +187,15 @@ public partial class DiscoverPageModel : ObservableObject
 
     public async Task LoadAsync(bool forceReload = false)
     {
+        _isPaused = false;
+
         if (IsBusy)
         {
             // The load already running covers this one, unless the 18+ setting or the sign-in moved
             // since it began: someone can reach Settings and be back before the rows arrive.
-            if (await ApplyPolicyAsync())
+            if (await ApplyPolicyAsync() && !_isPaused)
             {
-                await LoadRowsInRangeAsync();
+                await LoadRowsWhileBusyAsync();
             }
 
             return;
@@ -258,6 +267,12 @@ public partial class DiscoverPageModel : ObservableObject
     {
         await ApplyPolicyAsync();
 
+        if (_isPaused)
+        {
+            // Left while the sign-in was being read. Coming back loads again.
+            return;
+        }
+
         var now = _timeProvider.GetUtcNow();
         foreach (var row in Rows)
         {
@@ -283,6 +298,12 @@ public partial class DiscoverPageModel : ObservableObject
             return;
         }
 
+        await LoadRowsWhileBusyAsync();
+    }
+
+    private async Task LoadRowsWhileBusyAsync()
+    {
+        var load = ++_busyLoad;
         IsBusy = true;
         if (CurrentState == PageState.Error)
         {
@@ -295,7 +316,10 @@ public partial class DiscoverPageModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            if (load == _busyLoad)
+            {
+                IsBusy = false;
+            }
         }
     }
 
@@ -311,6 +335,13 @@ public partial class DiscoverPageModel : ObservableObject
     /// opens at the top, and has no layout to report until it is on screen.
     /// </summary>
     public void ResetRowsInRange() => _inRange = [Rows[0]];
+
+    /// <summary>
+    /// Stops asking for more rows once Discover is off screen: each costs a rate-limit unit the page
+    /// now showing may need. A row already requested still arrives, and the next
+    /// <see cref="LoadAsync"/> carries on with the rows left in range.
+    /// </summary>
+    public void PauseLoading() => _isPaused = true;
 
     [RelayCommand]
     private Task RetryRow(string? sectionKey)
@@ -403,7 +434,7 @@ public partial class DiscoverPageModel : ObservableObject
     }
 
     private DiscoverRow? NextWantedRow()
-        => Rows.FirstOrDefault(row => _inRange.Contains(row) && row.WantsLoad);
+        => _isPaused ? null : Rows.FirstOrDefault(row => _inRange.Contains(row) && row.WantsLoad);
 
     private void OnRowFailed(DiscoverRow row, Exception ex)
     {

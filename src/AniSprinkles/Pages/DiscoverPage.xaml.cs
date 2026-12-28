@@ -104,6 +104,7 @@ public partial class DiscoverPage : ContentPage, IScrollsToTop
         base.OnDisappearing();
         _hasAppeared = false;
         _loadVersion++;
+        _viewModel?.PauseLoading();
     }
 
     // Re-tapping the Discover tab at its root (#200). No content view yet (error, still deferring) is a no-op.
