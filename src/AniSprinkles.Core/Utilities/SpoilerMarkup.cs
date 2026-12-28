@@ -156,18 +156,28 @@ internal static class SpoilerMarkup
         }
     }
 
-    // "~!~" could be either marker. Inside a spoiler it is nearly always text ending in a tilde
-    // ("bye~") and then the close, and reading it as another opening would leave the spoiler unclosed
-    // and on show. The exception is a second tilde that isn't itself the start of a marker: that is
-    // "~~", strikethrough at the start of a spoiler inside this one, as long as a close is still to come.
+    // Inside a spoiler "~!~" could be either marker, and so could each one in a run such as "~!~!~".
+    // What ends the run settles it. A tilde means text ending in a tilde ("bye~") and then closes,
+    // because reading them as openings would leave the spoiler unclosed and on show. Anything else
+    // means openings, and so does "~~", which is strikethrough at the start of a spoiler inside this
+    // one, as long as a close is still to come.
     private static bool IsTildeThenClose(string text, int position)
     {
-        var afterClose = position + 1 + Close.Length;
-        return StartsWith(text, position + 1, Close)
-            && (afterClose >= text.Length
-                || text[afterClose] != '~'
-                || StartsWith(text, afterClose, Open)
-                || text.IndexOf(Close, afterClose, StringComparison.Ordinal) < 0);
+        if (!StartsWith(text, position + 1, Close))
+        {
+            return false;
+        }
+
+        var runEnd = position;
+        while (StartsWith(text, runEnd, Open))
+        {
+            runEnd += Open.Length;
+        }
+
+        var endsInTilde = StartsWith(text, runEnd, "~")
+            && (!StartsWith(text, runEnd, "~~") || StartsWith(text, runEnd + 1, Open));
+
+        return endsInTilde || text.IndexOf(Close, runEnd, StringComparison.Ordinal) < 0;
     }
 
     private static bool StartsWith(string text, int position, string marker)

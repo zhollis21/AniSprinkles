@@ -157,7 +157,21 @@ public class SpoilerHtmlProcessorTests
         Assert.That(SpoilerHtmlProcessor.ContainsSpoilers(input), Is.True);
     }
 
+    // The same characters are openings in a row before text, and closings in a row after a tilde.
+    [TestCase("a ~!~!secret!~!~ b ~!other!~ c", "secret b other")]
+    [TestCase("a ~!~!~!secret!~!~!~ b ~!other!~ c", "secret b other")]
+    [TestCase("a ~!one ~!~!secret!~!~!~ b ~!other!~ c", "one secret b other")]
+    [TestCase("a ~!one ~!~!secret~!~!~!~ b ~!other!~ c", "one secret~ b other")]
+    public void Process_MarkersInARow_PairUp(string input, string revealed)
+    {
+        const string chip = "<span style=\"color:#FF6B9D\">[spoiler]</span>";
+
+        Assert.That(SpoilerHtmlProcessor.Process(input, reveal: false), Is.EqualTo($"a {chip} b {chip} c"));
+        Assert.That(SpoilerHtmlProcessor.Process(input, reveal: true), Is.EqualTo($"a {revealed} c"));
+    }
+
     [TestCase("x ~!bye~!~~~public~~ y", " <s>public</s> y")]
+    [TestCase("x ~!bye~!~! y", "! y")]
     [TestCase("x ~!bye~!~~ y", "~ y")]
     public void Process_TildesAfterATildeEndingSpoiler_DoNotStopItClosing(string input, string visibleAfter)
     {
