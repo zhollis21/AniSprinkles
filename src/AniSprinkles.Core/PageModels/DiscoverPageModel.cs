@@ -248,7 +248,7 @@ public partial class DiscoverPageModel : ObservableObject
 
         if (!_inRange.Any(row => row.IsShown))
         {
-            _inRange = [Rows[0]];
+            ResetRowsInRange();
         }
 
         return cleared;
@@ -305,6 +305,12 @@ public partial class DiscoverPageModel : ObservableObject
         _inRange = rows;
         return LoadRowsInRangeAsync();
     }
+
+    /// <summary>
+    /// Goes back to the first row, for when the page discards or rebuilds its content view: a new view
+    /// opens at the top, and has no layout to report until it is on screen.
+    /// </summary>
+    public void ResetRowsInRange() => _inRange = [Rows[0]];
 
     [RelayCommand]
     private Task RetryRow(string? sectionKey)

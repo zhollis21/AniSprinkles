@@ -228,6 +228,39 @@ public class DiscoverPageModelTests
         Assert.That(harness.Model.Rows.Where(r => r.HasItems), Is.Empty);
     }
 
+    [Test]
+    public async Task RetryingAfterTheViewWasDiscarded_LoadsTheTop_NotWhereItWasScrolledTo()
+    {
+        var harness = await Harness.OpenedAsync();
+        await harness.ReportRangeAsync(DiscoverSection.Upcoming);
+        harness.Fail(new AniListApiException(ApiErrorKind.Network, "offline"));
+        AppSettings.DisplayAdultContent = true;
+        await harness.Model.LoadAsync();
+        Assert.That(harness.Model.CurrentState, Is.EqualTo(PageState.Error));
+
+        // The page drops its content view when the error page takes over.
+        harness.Model.ResetRowsInRange();
+        harness.Fail(null);
+        harness.Requests.Clear();
+        await harness.Model.RetryLoadCommand.ExecuteAsync(null);
+
+        Assert.That(harness.Requests, Is.EqualTo([DiscoverSection.Airing]));
+    }
+
+    [Test]
+    public async Task ARebuiltPage_DoesNotReloadAnOldRowFurtherDown()
+    {
+        var harness = await Harness.OpenedAsync();
+        await harness.ReportRangeAsync(DiscoverSection.Upcoming);
+        harness.Clock.Advance(TimeSpan.FromMinutes(21));
+        harness.Requests.Clear();
+
+        harness.Model.ResetRowsInRange();
+        await harness.Model.LoadAsync();
+
+        Assert.That(harness.Requests, Is.EqualTo([DiscoverSection.Airing]));
+    }
+
     // ── Failures ─────────────────────────────────────────────────────
 
     [Test]
