@@ -282,6 +282,49 @@ public class DescriptionParserTests
     }
 
     [Test]
+    public void Parse_SpoilerRowEndingInATilde_DoesNotMaskTheRowsAfterIt()
+    {
+        var result = DescriptionParser.Parse("~!__Alias:__ Nya~!~\n__Age:__ 19");
+
+        Assert.That(result.Stats.Select(s => s.Value), Is.EqualTo(["Nya~", "19"]));
+        Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, false]));
+    }
+
+    [TestCase("Prose.")]
+    [TestCase("Prose. ~!He dies!~ The end.")]
+    public void Parse_ValueWithAnOpeningMarkerNothingCloses_IsAnOrdinaryStat(string prose)
+    {
+        var result = DescriptionParser.Parse($"__Catchphrase:__ Nyaa~!\n__Age:__ 19\n\n{prose}");
+
+        Assert.That(result.Stats.Select(s => s.Value), Is.EqualTo(["Nyaa~!", "19"]));
+        Assert.That(result.Stats.Any(s => s.HasSpoiler), Is.False);
+        Assert.That(result.Prose, Is.EqualTo(prose));
+    }
+
+    [TestCase("~!__Status:__ Dead!~ (chapter 3)", "Dead (chapter 3)")]
+    [TestCase("~!__Status:__ Dead!~.", "Dead.")]
+    [TestCase("~!__Status:__ Dead!~!~", "Dead")]
+    public void Parse_SpoilerRowWithTextAfterItsClose_StaysAHiddenStat(string row, string value)
+    {
+        var result = DescriptionParser.Parse($"{row}\n__Age:__ 19");
+
+        Assert.That(result.Stats.Select(s => s.Value), Is.EqualTo([value, "19"]));
+        Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, false]));
+        Assert.That(result.Prose, Is.Empty);
+    }
+
+    [Test]
+    public void Parse_SpoilerRowThatNeverCloses_LeavesTheProseAndItsOwnSpoilersAlone()
+    {
+        const string prose = "Long public biography. ~!He dies!~ The end.";
+
+        var result = DescriptionParser.Parse($"~!__Alias:__ X\n\n{prose}");
+
+        Assert.That(result.Stats.Single().IsRowSpoiler, Is.True);
+        Assert.That(result.Prose, Is.EqualTo(prose));
+    }
+
+    [Test]
     public void Parse_SpoilerBlockThatNeverCloses_StillKeepsItsRowsAsSpoilers()
     {
         // Defensive: an unterminated block shouldn't spill the rest of the stats into prose either.

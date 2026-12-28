@@ -38,8 +38,11 @@ public static class DescriptionParser
         var foundProse = false;
         var spoilerDepth = 0;
 
+        var lineEnd = -1;
+
         foreach (var rawLine in description.Split('\n'))
         {
+            lineEnd += rawLine.Length + 1;
             var line = rawLine.TrimEnd('\r').Trim();
             if (line.Length == 0)
             {
@@ -60,7 +63,7 @@ public static class DescriptionParser
             DescriptionStatRow? stat = null;
             if (!foundProse)
             {
-                stat = TryParseStatLine(line, ref spoilerDepth);
+                stat = TryParseStatLine(line, description[Math.Min(lineEnd, description.Length)..], ref spoilerDepth);
             }
 
             if (stat is not null)
@@ -77,12 +80,10 @@ public static class DescriptionParser
         var prose = proseBuilder.ToString().Trim();
 
         // A spoiler that opened on a stat row and runs on into the prose left its opening marker on
-        // the row, so the prose needs one of its own to stay hidden. Without a closing marker there is
-        // nothing to pair it with, and it would only show up as text.
-        if (spoilerDepth > 0 && prose.Contains(SpoilerMarkup.Close, StringComparison.Ordinal))
-        {
-            prose = string.Concat(Enumerable.Repeat(SpoilerMarkup.Open, spoilerDepth)) + prose;
-        }
+        // the row, so the prose needs one of its own to stay hidden. Only for a spoiler the prose really
+        // closes: another would pair with the close of a later spoiler and hide everything before it.
+        var closedInProse = SpoilerMarkup.CountClosed(prose, spoilerDepth);
+        prose = string.Concat(Enumerable.Repeat(SpoilerMarkup.Open, closedInProse)) + prose;
 
         return new ParsedDescription
         {
@@ -91,6 +92,7 @@ public static class DescriptionParser
         };
     }
 
+    /// <param name="following">Everything after the line.</param>
     /// <param name="spoilerDepth">
     /// Carries how many spoilers opened on earlier lines are still open. AniList wraps several
     /// consecutive stat rows in one block rather than marking each row, and handling only the
@@ -98,34 +100,15 @@ public static class DescriptionParser
     /// and dropped every row after it, spoiler or not, into the prose card. Only updated when the line
     /// is a stat row, so it still describes where the prose begins when it isn't.
     /// </param>
-    private static DescriptionStatRow? TryParseStatLine(string line, ref int spoilerDepth)
+    private static DescriptionStatRow? TryParseStatLine(string line, string following, ref int spoilerDepth)
     {
         var depthAfter = SpoilerMarkup.DepthAfter(line, spoilerDepth);
         var isRowSpoiler = spoilerDepth > 0;
 
-        if (isRowSpoiler)
-        {
-            if (depthAfter == 0 && line.EndsWith(SpoilerMarkup.Close, StringComparison.Ordinal))
-            {
-                line = line[..^SpoilerMarkup.Close.Length].TrimEnd();
-            }
-        }
-        else if (line.StartsWith(SpoilerMarkup.Open, StringComparison.Ordinal))
+        if (!isRowSpoiler && line.StartsWith(SpoilerMarkup.Open, StringComparison.Ordinal))
         {
             isRowSpoiler = true;
-
-            if (depthAfter > 0)
-            {
-                line = SpoilerMarkup.StripOpening(line);
-            }
-            else if (IsOneSpoiler(line))
-            {
-                line = StripSpoiler(line);
-            }
-            else
-            {
-                return null;
-            }
+            line = SpoilerMarkup.StripOpening(line);
         }
 
         var match = StatLineRegex.Match(line);
@@ -141,11 +124,17 @@ public static class DescriptionParser
             return null;
         }
 
-        // A spoiler that opens in the value and closes further down can only be hidden in one piece,
-        // so the row belongs with the lines it runs on into.
         if (!isRowSpoiler && depthAfter > 0)
         {
-            return null;
+            // A spoiler that opens in the value and closes further down can only be hidden in one
+            // piece, so the row belongs with the lines it runs on into.
+            if (SpoilerMarkup.CountClosed(following, depthAfter) == depthAfter)
+            {
+                return null;
+            }
+
+            // Nothing closes it, so it is only text ("Nyaa~!") and must not mask the rows after it.
+            depthAfter = 0;
         }
 
         // Detect inline spoiler wrapping the entire value (label visible, value hidden).
@@ -157,7 +146,11 @@ public static class DescriptionParser
         else if (isRowSpoiler)
         {
             // The row is hidden as a whole, so markers left inside it have nothing more to say.
-            value = SpoilerMarkup.ReplaceMarkers(value, string.Empty);
+            value = SpoilerMarkup.ReplaceMarkers(value, string.Empty, Math.Max(1, spoilerDepth)).Trim();
+            if (value.Length == 0)
+            {
+                return null;
+            }
         }
 
         spoilerDepth = depthAfter;

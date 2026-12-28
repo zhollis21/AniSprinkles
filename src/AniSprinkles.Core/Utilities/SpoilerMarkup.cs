@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace AniSprinkles.Utilities;
@@ -16,12 +17,11 @@ internal static class SpoilerMarkup
     public const string Close = "!~";
 
     // AniList's own rule: a label follows the marker directly and holds no curly braces, angle
-    // brackets or line breaks. Anything else in braces is part of the spoiler.
-    private const string LabelPattern = @"\{(?<label>[^{}<>\r\n]*)\}";
-
-    private static readonly Regex Marker = new("~!|!~", RegexOptions.Compiled);
-    private static readonly Regex LeadingLabel = new(@"\G" + LabelPattern, RegexOptions.Compiled);
-    private static readonly Regex MarkerWithLabel = new($"~!(?:{LabelPattern})?|!~", RegexOptions.Compiled);
+    // brackets or line breaks. Anything else in braces is part of the spoiler, and so is a "label"
+    // the spoiler closes inside.
+    private static readonly Regex LeadingLabel = new(
+        @"\G\{(?<label>(?:(?!!~)[^{}<>\r\n])*)\}",
+        RegexOptions.Compiled);
 
     /// <summary>
     /// The outermost spoilers, in order. A spoiler runs to the marker that closes it, past any inside
@@ -32,36 +32,32 @@ internal static class SpoilerMarkup
     public static List<SpoilerRegion> FindRegions(string text)
     {
         var regions = new List<SpoilerRegion>();
-        var depth = 0;
-        var start = 0;
+        var opening = default(Marker);
         var lastClose = -1;
+        var depth = 0;
 
-        foreach (Match marker in Marker.Matches(text))
+        foreach (var marker in Scan(text, depth))
         {
-            if (marker.Value == Open)
+            if (marker.IsOpen && depth == 0)
             {
-                if (depth == 0)
+                opening = marker;
+                lastClose = -1;
+            }
+            else if (!marker.IsOpen && depth > 0)
+            {
+                lastClose = marker.End;
+                if (marker.DepthAfter == 0)
                 {
-                    start = marker.Index;
-                    lastClose = -1;
+                    regions.Add(new SpoilerRegion(opening.Start, lastClose, opening.Label));
                 }
+            }
 
-                depth++;
-            }
-            else if (depth > 0)
-            {
-                depth--;
-                lastClose = marker.Index + Close.Length;
-                if (depth == 0)
-                {
-                    regions.Add(CreateRegion(text, start, lastClose));
-                }
-            }
+            depth = marker.DepthAfter;
         }
 
         if (depth > 0 && lastClose >= 0)
         {
-            regions.Add(CreateRegion(text, start, lastClose));
+            regions.Add(new SpoilerRegion(opening.Start, lastClose, opening.Label));
         }
 
         return regions;
@@ -70,29 +66,78 @@ internal static class SpoilerMarkup
     /// <summary>How many spoilers are still open after <paramref name="text"/>.</summary>
     /// <param name="depth">How many were already open before it.</param>
     public static int DepthAfter(string text, int depth)
-    {
-        foreach (Match marker in Marker.Matches(text))
-        {
-            depth = marker.Value == Open ? depth + 1 : Math.Max(0, depth - 1);
-        }
+        => Scan(text, depth).Select(marker => marker.DepthAfter).LastOrDefault(depth);
 
-        return depth;
-    }
+    /// <summary>
+    /// How many of the <paramref name="depth"/> spoilers already open before <paramref name="text"/>
+    /// are closed somewhere in it. Spoilers it both opens and closes itself don't count.
+    /// </summary>
+    public static int CountClosed(string text, int depth)
+        => depth - Scan(text, depth).Select(marker => marker.DepthAfter).Append(depth).Min();
 
     /// <summary>
     /// Takes the opening marker, and its label if it has one, off the front of
     /// <paramref name="text"/>, which has to start with that marker.
     /// </summary>
     public static string StripOpening(string text)
-    {
-        var label = LeadingLabel.Match(text, Open.Length);
-        return text[(Open.Length + label.Length)..].TrimStart();
-    }
+        => text[(Open.Length + LeadingLabel.Match(text, Open.Length).Length)..].TrimStart();
 
     /// <summary>Replaces every marker, along with the label an opening one carries.</summary>
-    public static string ReplaceMarkers(string text, string replacement)
-        => MarkerWithLabel.Replace(text, replacement);
+    /// <param name="depth">How many spoilers were already open before <paramref name="text"/>.</param>
+    public static string ReplaceMarkers(string text, string replacement, int depth = 0)
+    {
+        var result = new StringBuilder();
+        var position = 0;
+        foreach (var marker in Scan(text, depth))
+        {
+            result.Append(text, position, marker.Start - position).Append(replacement);
+            position = marker.End;
+        }
 
-    private static SpoilerRegion CreateRegion(string text, int start, int end)
-        => new(start, end, LeadingLabel.Match(text, start + Open.Length).Groups["label"].Value.Trim());
+        return result.Append(text, position, text.Length - position).ToString();
+    }
+
+    /// <summary>Every marker in order. An opening one takes in its label.</summary>
+    private static IEnumerable<Marker> Scan(string text, int depth)
+    {
+        var position = 0;
+        while (position < text.Length - 1)
+        {
+            if (StartsWith(text, position, Open) && !(depth > 0 && IsTildeThenClose(text, position)))
+            {
+                var label = LeadingLabel.Match(text, position + Open.Length);
+                var end = position + Open.Length + label.Length;
+                depth++;
+                yield return new Marker(position, end, IsOpen: true, label.Groups["label"].Value.Trim(), depth);
+                position = end;
+            }
+            else if (StartsWith(text, position, Close))
+            {
+                var end = position + Close.Length;
+                depth = Math.Max(0, depth - 1);
+                yield return new Marker(position, end, IsOpen: false, string.Empty, depth);
+                position = end;
+            }
+            else
+            {
+                position++;
+            }
+        }
+    }
+
+    // "~!~" could be either marker. Inside a spoiler it is nearly always text ending in a tilde
+    // ("bye~") and then the close, and reading it as another opening would leave the spoiler unclosed
+    // and on show. The exception is a second tilde that isn't itself the start of a marker: that is
+    // "~~", strikethrough at the start of a spoiler inside this one.
+    private static bool IsTildeThenClose(string text, int position)
+    {
+        var afterClose = position + 1 + Close.Length;
+        return StartsWith(text, position + 1, Close)
+            && (afterClose >= text.Length || text[afterClose] != '~' || StartsWith(text, afterClose, Open));
+    }
+
+    private static bool StartsWith(string text, int position, string marker)
+        => text.AsSpan(position).StartsWith(marker, StringComparison.Ordinal);
+
+    private readonly record struct Marker(int Start, int End, bool IsOpen, string Label, int DepthAfter);
 }

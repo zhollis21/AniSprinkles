@@ -142,6 +142,27 @@ public class SpoilerHtmlProcessorTests
         Assert.That(SpoilerHtmlProcessor.ContainsSpoilers(input), Is.False);
     }
 
+    // "~!~" holds both markers at once. Inside a spoiler it is text ending in a tilde and then the close.
+    [TestCase("x ~!He says bye~!~ y", "x He says bye~ y")]
+    [TestCase("x ~!~~Bobby~~ dies ~~twice~~!~ y", "x <s>Bobby</s> dies <s>twice</s> y")]
+    [TestCase("x ~!bye~!~~!Bobby!~ y", "x bye~Bobby y")]
+    [TestCase("x ~!one ~!~~Bobby~~!~ twice!~ y", "x one <s>Bobby</s> twice y")]
+    public void Process_TildeNextToAMarker_IsNotMistakenForAnother(string input, string expectedRevealed)
+    {
+        var hidden = SpoilerHtmlProcessor.Process(input, reveal: false);
+
+        Assert.That(hidden, Does.StartWith("x <span").And.EndWith("</span> y"));
+        Assert.That(hidden, Does.Not.Contain("bye").And.Not.Contain("Bobby").And.Not.Contain("twice"));
+        Assert.That(SpoilerHtmlProcessor.Process(input, reveal: true), Is.EqualTo(expectedRevealed));
+        Assert.That(SpoilerHtmlProcessor.ContainsSpoilers(input), Is.True);
+    }
+
+    [Test]
+    public void Process_CloseInsideWhatLooksLikeALabel_StillClosesTheSpoiler()
+        => Assert.That(
+            SpoilerHtmlProcessor.Process("x ~!{Bobby!~ y}", reveal: false),
+            Does.Contain("[spoiler]").And.Not.Contain("Bobby").And.EndWith(" y}"));
+
     // ---- Spoilers next to Markdown (#237) ------------------------------------------------------------
 
     [TestCase("_Note:_~!secret!~", "<i>Note:</i>secret")]
