@@ -343,6 +343,65 @@ public class DiscoverPageModelTests
         Assert.That(harness.Row(DiscoverSection.Upcoming).IsShown, Is.False);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ARowThatLoadedEmpty_ComesBack_OnARefreshOrOnceItsAgeIsUp(bool refresh)
+    {
+        var harness = new Harness();
+        harness.Empty.Add(DiscoverSection.Trending);
+        await harness.Model.LoadAsync();
+        await harness.ReportRangeAsync(DiscoverSection.Airing, DiscoverSection.Trending, DiscoverSection.Top);
+        Assert.That(harness.Row(DiscoverSection.Trending).IsShown, Is.False);
+
+        // The view only reports rows it can see, so a hidden one has to be shown again to be asked for.
+        await harness.ReportRangeAsync(DiscoverSection.Airing, DiscoverSection.Top);
+        harness.Empty.Clear();
+        if (refresh)
+        {
+            await harness.Model.RefreshCommand.ExecuteAsync(null);
+        }
+        else
+        {
+            harness.Clock.Advance(TimeSpan.FromMinutes(21));
+            await harness.Model.LoadAsync();
+        }
+
+        Assert.That(harness.Row(DiscoverSection.Trending).IsPlaceholder, Is.True);
+        await harness.ReportRangeAsync(DiscoverSection.Airing, DiscoverSection.Trending, DiscoverSection.Top);
+        Assert.That(harness.Row(DiscoverSection.Trending).HasItems, Is.True);
+    }
+
+    [Test]
+    public async Task ScrollingAfterTheAgeIsUp_LeavesTheRowsBeingReadAlone()
+    {
+        var harness = await Harness.OpenedAsync();
+        await harness.Model.LoadMoreSectionCommand.ExecuteAsync(nameof(DiscoverSection.Top));
+        var cards = harness.Row(DiscoverSection.Top).Items.Count;
+        harness.Clock.Advance(TimeSpan.FromMinutes(21));
+        harness.Requests.Clear();
+
+        await harness.ReportRangeAsync(DiscoverSection.Trending, DiscoverSection.Top, DiscoverSection.TopMovies);
+
+        Assert.That(harness.Requests, Is.EqualTo([DiscoverSection.TopMovies]));
+        Assert.That(harness.Row(DiscoverSection.Top).Items, Has.Count.EqualTo(cards));
+    }
+
+    [TestCase(ApiErrorKind.Network)]
+    [TestCase(ApiErrorKind.ServiceOutage)]
+    public async Task ARefreshWithNoConnection_TriesOneRow_NotEveryRow(ApiErrorKind kind)
+    {
+        // Each attempt can take until the HTTP timeout, and they run one after another.
+        var harness = await Harness.OpenedAsync();
+        harness.Requests.Clear();
+        harness.Fail(new AniListApiException(kind, "scripted"));
+
+        await harness.Model.RefreshCommand.ExecuteAsync(null);
+
+        Assert.That(harness.Requests, Is.EqualTo([DiscoverSection.Airing]));
+        Assert.That(harness.Row(DiscoverSection.Top).HasItems, Is.True);
+        Assert.That(harness.Model.IsBusy, Is.False);
+    }
+
     [Test]
     public async Task AReloadThatFailedOffScreen_ReloadsTheWholeRangeOnReturn()
     {
@@ -435,7 +494,10 @@ public class DiscoverPageModelTests
     public async Task LoadMore_WhileThatRowIsReloading_IsRefused()
     {
         var harness = await Harness.OpenedAsync();
-        harness.Clock.Advance(TimeSpan.FromMinutes(21));
+
+        // Refreshed while off screen, so it reloads by itself once it is reached.
+        await harness.ReportRangeAsync(DiscoverSection.Top);
+        await harness.Model.RefreshCommand.ExecuteAsync(null);
         var gate = harness.HoldNext(DiscoverSection.Airing);
         var reload = harness.ReportRangeAsync(DiscoverSection.Airing);
         await gate.Requested;

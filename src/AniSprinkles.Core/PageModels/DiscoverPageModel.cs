@@ -9,7 +9,7 @@ namespace AniSprinkles.PageModels;
 /// Discover page (issue #15): public browse sections, no auth required. Search used to live
 /// here behind a toolbar toggle; it moved to its own tab in #43 — see <see cref="SearchPageModel"/>.
 /// Singleton, like the other tab page models — the rows double as the TTL cache: Discover data
-/// changes slowly, so a row loaded within <see cref="RowTtl"/> is not fetched again and
+/// changes slowly, so a visit does not fetch a row loaded within <see cref="RowTtl"/> and
 /// pull-to-refresh is the explicit bypass. A flipped adult-content toggle also clears them, since it
 /// changes both the query filters and which rows exist.
 /// </summary>
@@ -258,9 +258,12 @@ public partial class DiscoverPageModel : ObservableObject
     {
         await ApplyPolicyAsync();
 
+        var now = _timeProvider.GetUtcNow();
         foreach (var row in Rows)
         {
-            if (forceReload)
+            // Age counts only here, on a visit. Checked on scroll too, it would reload a row under
+            // someone reading it and drop the pages they had loaded sideways.
+            if (forceReload || row.IsOlderThan(RowTtl, now))
             {
                 row.MarkStale();
             }
@@ -394,10 +397,7 @@ public partial class DiscoverPageModel : ObservableObject
     }
 
     private DiscoverRow? NextWantedRow()
-    {
-        var now = _timeProvider.GetUtcNow();
-        return Rows.FirstOrDefault(row => _inRange.Contains(row) && row.WantsLoad(now, RowTtl));
-    }
+        => Rows.FirstOrDefault(row => _inRange.Contains(row) && row.WantsLoad);
 
     private void OnRowFailed(DiscoverRow row, Exception ex)
     {
@@ -418,9 +418,10 @@ public partial class DiscoverPageModel : ObservableObject
             ErrorIconGlyph = apiEx?.IconGlyph ?? Glyphs.Regular.ErrorCircle24;
             CurrentState = PageState.Error;
         }
-        else if (apiEx?.Kind == ApiErrorKind.RateLimited)
+        else if (apiEx?.Kind is ApiErrorKind.RateLimited or ApiErrorKind.Network or ApiErrorKind.ServiceOutage)
         {
-            // Every other row would be refused too, so none of them is sent.
+            // Every other row would fail too, so none of them is sent. With no connection each could
+            // also take until the HTTP timeout, one after another.
             while (NextWantedRow() is { } next)
             {
                 next.MarkFailed();

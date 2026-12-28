@@ -87,12 +87,15 @@ public sealed partial class DiscoverRow : ObservableObject
     public bool CanLoadMore => State != DiscoverRowState.Loading && _section.CanLoadMore;
 
     /// <summary>Whether nearing the screen should fetch this row's first page.</summary>
-    public bool WantsLoad(DateTimeOffset now, TimeSpan ttl) => IsPermitted && State switch
+    public bool WantsLoad => IsPermitted && State switch
     {
         DiscoverRowState.NotLoaded => true,
-        DiscoverRowState.Loaded => _isStale || now - _loadedUtc >= ttl,
+        DiscoverRowState.Loaded => _isStale,
         _ => false,
     };
+
+    public bool IsOlderThan(TimeSpan age, DateTimeOffset now)
+        => State == DiscoverRowState.Loaded && now - _loadedUtc >= age;
 
     /// <summary>
     /// Fetches page 1 and replaces the row's items with it. Items already on screen stay until the new
@@ -155,8 +158,20 @@ public sealed partial class DiscoverRow : ObservableObject
         SetState(HasItems ? DiscoverRowState.Loaded : DiscoverRowState.NotLoaded);
     }
 
-    /// <summary>Reload the next time the row nears the screen, keeping its items until then.</summary>
-    public void MarkStale() => _isStale = true;
+    /// <summary>
+    /// Reload the next time the row nears the screen, keeping its items until then. One that loaded
+    /// empty takes its place on the page again, since a hidden row never nears the screen.
+    /// </summary>
+    public void MarkStale()
+    {
+        if (State == DiscoverRowState.Loaded && !HasItems)
+        {
+            SetState(DiscoverRowState.NotLoaded);
+            return;
+        }
+
+        _isStale = true;
+    }
 
     /// <summary>Drops everything, including a fetch in flight, and applies the 18+ policy the row will load under.</summary>
     public void Clear(bool displayAdultContent)
