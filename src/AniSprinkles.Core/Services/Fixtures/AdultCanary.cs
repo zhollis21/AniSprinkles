@@ -262,7 +262,7 @@ public static class AdultCanary
         => new() { ["node"] = Summary(title), ["characterRole"] = "MAIN", ["voiceActors"] = new JsonArray() };
 
     /// <summary>
-    /// Walks for any <c>media</c> array. Search, BrowseAnime and every DiscoverSections alias share
+    /// Walks for any <c>media</c> array. Search and BrowseAnime share
     /// that shape, so one traversal covers all of them and a future section is covered by default
     /// rather than by remembering to add it here.
     /// </summary>

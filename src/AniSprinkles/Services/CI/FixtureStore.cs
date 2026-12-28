@@ -47,9 +47,8 @@ internal sealed class FixtureStore : IFixtureLookup
 
     /// <summary>
     /// Address → the recordings at it, each still on disk. A list rather than a single value because
-    /// variables do not always identify a request: <c>DiscoverSections</c> sends two different
-    /// documents under identical variables, the 18+ aliases being a caller decision rather than a
-    /// GraphQL argument. The query fingerprint is what separates them at lookup time.
+    /// variables do not always identify a request: an operation can send different documents under
+    /// identical variables. The query fingerprint is what separates them at lookup time.
     /// </summary>
     private readonly Dictionary<string, List<FixtureEntry>> _byKey = new(StringComparer.Ordinal);
 

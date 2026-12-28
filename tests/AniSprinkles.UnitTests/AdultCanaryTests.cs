@@ -78,10 +78,10 @@ public class AdultCanaryTests
     }
 
     [Test]
-    public void EveryDiscoverSection_IsCovered()
+    public void EveryMediaArrayInAResponse_IsCovered()
     {
-        // Discover returns several aliased pages in one response. Covering only the first would leave
-        // the rest unguarded, and the aliases change as sections are added.
+        // A response can carry several aliased pages. Covering only the first would leave the rest
+        // unguarded.
         var response = JsonNode.Parse("""
             {"data":{
               "airing":{"media":[{"id":1}]},
@@ -90,7 +90,7 @@ public class AdultCanaryTests
             }}
             """)!;
 
-        AdultCanary.Splice("DiscoverSections", Vars("{}"), response);
+        AdultCanary.Splice("BrowseAnime", Vars("{}"), response);
 
         foreach (var alias in new[] { "airing", "trending", "top" })
         {

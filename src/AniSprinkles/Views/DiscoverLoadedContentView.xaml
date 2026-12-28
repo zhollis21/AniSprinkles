@@ -12,20 +12,25 @@
     <pullToRefresh:SfPullToRefresh IsRefreshing="{Binding IsBusy}"
                                    RefreshCommand="{Binding RefreshCommand}">
         <pullToRefresh:SfPullToRefresh.PullableContent>
-            <ScrollView x:Name="ContentScrollView">
+            <ScrollView x:Name="ContentScrollView" Scrolled="OnScrolled" SizeChanged="OnLayoutChanged">
                 <!-- One DiscoverSectionView per row, in DiscoverSectionDefinitions order. Only ~8
                      items, so a non-virtualizing BindableLayout is fine (the carousels inside
-                     virtualize themselves). Empty rows (e.g. 18+ with the toggle off) self-hide. -->
-                <VerticalStackLayout Spacing="20" Padding="0,0,0,24"
+                     virtualize themselves). Empty rows (e.g. 18+ with the toggle off) self-hide. A row
+                     loads when it nears the screen (#236), so one still to load holds its place. -->
+                <VerticalStackLayout x:Name="RowsHost" Spacing="20" Padding="0,0,0,24"
+                                     SizeChanged="OnLayoutChanged"
                                      BindableLayout.ItemsSource="{Binding Rows}">
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="pageModels:DiscoverRow">
-                            <views:DiscoverSectionView IsVisible="{Binding HasItems}"
+                            <views:DiscoverSectionView IsVisible="{Binding IsShown}"
                                                        HeaderText="{Binding Definition.Title}"
                                                        HeaderGlyph="{Binding HeaderGlyph}"
                                                        SectionKey="{Binding SectionKey}"
                                                        ItemsSource="{Binding Items}"
                                                        IsLoadingMore="{Binding IsLoadingMore}"
+                                                       IsPlaceholder="{Binding IsPlaceholder}"
+                                                       NeedsRetry="{Binding NeedsRetry}"
+                                                       RetryCommand="{Binding RetryRowCommand, Source={RelativeSource AncestorType={x:Type pageModels:DiscoverPageModel}}}"
                                                        NavigateCommand="{Binding NavigateToMediaCommand, Source={RelativeSource AncestorType={x:Type pageModels:DiscoverPageModel}}}"
                                                        LongPressCommand="{Binding ShowItemActionsCommand, Source={RelativeSource AncestorType={x:Type pageModels:DiscoverPageModel}}}"
                                                        ViewAllCommand="{Binding ViewAllCommand, Source={RelativeSource AncestorType={x:Type pageModels:DiscoverPageModel}}}"

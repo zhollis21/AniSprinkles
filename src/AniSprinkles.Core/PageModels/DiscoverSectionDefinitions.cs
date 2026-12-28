@@ -51,7 +51,7 @@ public static class DiscoverSectionDefinitions
         new(DiscoverSection.TopMovies, "Top Movies", "SCORE_DESC", null, DiscoverSeasonKind.None, ShowsRank: true, AdultFilter: null, Format: "MOVIE"),
         new(DiscoverSection.AllTimePopular, "All Time Popular", "POPULARITY_DESC", null, DiscoverSeasonKind.None, ShowsRank: false, AdultFilter: null),
         new(DiscoverSection.Upcoming, "Upcoming Next Season", "POPULARITY_DESC", "NOT_YET_RELEASED", DiscoverSeasonKind.Next, ShowsRank: false, AdultFilter: null),
-        // The 18+ pair only exists (row, View All, query alias) when the adult toggle is on.
+        // The 18+ pair only exists (row, View All) when the adult toggle is on.
         new(DiscoverSection.PopularAdult, "Popular 18+", "POPULARITY_DESC", null, DiscoverSeasonKind.None, ShowsRank: false, AdultFilter: true),
         new(DiscoverSection.TopRatedAdult, "Top Rated 18+", "SCORE_DESC", null, DiscoverSeasonKind.None, ShowsRank: true, AdultFilter: true),
     ];

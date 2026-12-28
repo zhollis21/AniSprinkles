@@ -572,7 +572,7 @@ internal sealed class RecordingHandler(FixtureWriter writer) : DelegatingHandler
         var responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         var responseBody18PlusSafe = JsonNode.Parse(responseBody);
-        AdultCoverScrubber.Scrub(operationName, variables, responseBody18PlusSafe);
+        AdultCoverScrubber.Scrub(variables, responseBody18PlusSafe);
 
         writer.Write(new GraphQlFixture
         {
@@ -611,14 +611,7 @@ internal static class AdultCoverScrubber
 
     private static readonly string[] ImageFields = ["medium", "large", "extraLarge", "bannerImage"];
 
-    /// <summary>
-    /// The Discover query asks for SFW and 18+ rows in one request, so the request's own
-    /// <c>isAdult</c> variable says nothing about these two aliases. They are the only 18+ subtrees
-    /// in an otherwise SFW response and have to be scrubbed by name.
-    /// </summary>
-    private static readonly string[] AdultDiscoverAliases = ["adult", "topRatedAdult"];
-
-    public static void Scrub(string operationName, JsonNode? variables, JsonNode? response)
+    public static void Scrub(JsonNode? variables, JsonNode? response)
     {
         if (response is null)
         {
@@ -633,17 +626,6 @@ internal static class AdultCoverScrubber
         // past a request-keyed scrub with its cover URL intact and into a public repository. Keying
         // on the media's own flag is the check that cannot be sidestepped by the shape of the query.
         ScrubSelfDeclaredAdult(response);
-
-        if (string.Equals(operationName, "DiscoverSections", StringComparison.Ordinal))
-        {
-            var data = response["data"];
-            foreach (var alias in AdultDiscoverAliases)
-            {
-                ScrubTree(data?[alias]);
-            }
-
-            return;
-        }
 
         // Browse and search filter server-side and do not return isAdult on results at all, so the
         // request's own argument is the only signal available for them.
@@ -828,7 +810,6 @@ internal sealed class RecordingPlan(
                 + "follows the list, so an empty list records almost nothing.");
         }
 
-        await RecordDiscoverAsync();
         await RecordBrowseAsync();
         await RecordSearchAsync();
         await RecordAiringAsync(animeIds);
@@ -845,29 +826,9 @@ internal sealed class RecordingPlan(
         await writer.ScrubMatureContentAsync(mature);
     }
 
-    private async Task RecordDiscoverAsync()
-    {
-        logger.Step("Discover sections");
-        var now = DateTimeOffset.UtcNow;
-        var (season, seasonYear) = AniListSeason.Current(now);
-        var (nextSeason, nextSeasonYear) = AniListSeason.Next(now);
-
-        // Both axes, because they select different queries and different filters: filterAdult drives
-        // whether isAdult:false is sent at all, and includeAdultSections swaps in the variant with
-        // the two 18+ aliases. The canary contract depends on the SFW combination staying clean.
-        foreach (var filterAdult in new[] { true, false })
-        {
-            foreach (var includeAdultSections in new[] { false, true })
-            {
-                await client.GetDiscoverSectionsAsync(
-                    season, seasonYear, nextSeason, nextSeasonYear, filterAdult, includeAdultSections);
-            }
-        }
-    }
-
     private async Task RecordBrowseAsync()
     {
-        logger.Step("Browse (View All)");
+        logger.Step("Browse (Discover rows and View All)");
         var now = DateTimeOffset.UtcNow;
         var (season, seasonYear) = AniListSeason.Current(now);
         var (nextSeason, nextSeasonYear) = AniListSeason.Next(now);

@@ -177,6 +177,7 @@ public class DiscoverAdultFilterPinningTests
 
         var harness = new Harness();
         await harness.Model.LoadAsync();
+        await harness.Model.SetRowsInRangeAsync(harness.Model.Rows);
 
         var row = harness.Model.Rows.First(r => r.CanLoadMore && r.Definition.AdultFilter is true);
         harness.AdultFilters.Clear();
@@ -214,12 +215,6 @@ public class DiscoverAdultFilterPinningTests
         public Harness()
         {
             _client
-                .GetDiscoverSectionsAsync(
-                    Arg.Any<string>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<int>(),
-                    Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-                .Returns(_ => Task.FromResult(SeededSections()));
-
-            _client
                 .BrowseAnimePageAsync(
                     Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<int?>(),
                     Arg.Any<bool?>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(),
@@ -253,20 +248,5 @@ public class DiscoverAdultFilterPinningTests
         public List<bool?> AdultFilters { get; } = [];
 
         private static BrowseMediaItem Item(int id) => new() { Node = new RelatedMedia { Id = id } };
-
-        private static DiscoverSectionPage Page(int id)
-            => new([Item(id)], new PageInfo { HasNextPage = true, CurrentPage = 1 });
-
-        private static DiscoverSections SeededSections() => new()
-        {
-            Airing = Page(1),
-            Trending = Page(2),
-            Top = Page(3),
-            TopMovies = Page(4),
-            AllTimePopular = Page(5),
-            Upcoming = Page(6),
-            PopularAdult = Page(7),
-            TopRatedAdult = Page(8),
-        };
     }
 }

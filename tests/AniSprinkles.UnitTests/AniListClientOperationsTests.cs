@@ -684,8 +684,8 @@ public class AniListClientOperationsTests
     [Test]
     public async Task BrowseAnimePage_AsksForWeightedScore_ViaTheSharedBrowseFragment()
     {
-        // BrowseMediaFragment is appended to four operations, so one assertion covers Search,
-        // Discover and both browse variants as well.
+        // BrowseMediaFragment is appended to Search and BrowseAnime, so one assertion covers Discover
+        // and View All as well.
         var harness = new Harness().Returns("BrowseAnime", EmptyPage);
 
         await harness.Client.BrowseAnimePageAsync(

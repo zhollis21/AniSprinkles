@@ -51,8 +51,8 @@ public partial class MediaBrowsePageModel : ObservableObject, IBrowseMediaItemAc
     /// A separate field from <see cref="_loadedWithAdultContent"/> only because of when it is
     /// assigned: the page-1 fetch reads this, so it has to be set before that fetch, whereas
     /// <see cref="_loadedWithAdultContent"/> is assigned after and is only meaningful once a load
-    /// has succeeded. <c>DiscoverPageModel</c> needs no equivalent — its rows are seeded from an
-    /// already-completed request, so the one field covers both jobs there.
+    /// has succeeded. <c>DiscoverPageModel</c> needs no equivalent — it empties every row when it pins
+    /// a new policy, so the one field covers both jobs there.
     /// </para>
     /// </summary>
     private bool _seededDisplayAdult;

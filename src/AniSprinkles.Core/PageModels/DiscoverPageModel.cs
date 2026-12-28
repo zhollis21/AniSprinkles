@@ -8,15 +8,17 @@ namespace AniSprinkles.PageModels;
 /// <summary>
 /// Discover page (issue #15): public browse sections, no auth required. Search used to live
 /// here behind a toolbar toggle; it moved to its own tab in #43 — see <see cref="SearchPageModel"/>.
-/// Singleton, like the other tab page models — the section data doubles as the TTL cache:
-/// Discover data changes slowly, so revisits within <see cref="SectionsTtl"/> skip the network
-/// entirely and pull-to-refresh is the explicit bypass. A flipped adult-content toggle also
-/// invalidates the cache, since it changes both the query filters and which sections exist.
+/// Singleton, like the other tab page models — the rows double as the TTL cache: Discover data
+/// changes slowly, so a row loaded within <see cref="RowTtl"/> is not fetched again and
+/// pull-to-refresh is the explicit bypass. A flipped adult-content toggle also clears them, since it
+/// changes both the query filters and which rows exist.
 /// </summary>
 public partial class DiscoverPageModel : ObservableObject
 {
-    private static readonly TimeSpan SectionsTtl = TimeSpan.FromMinutes(20);
-    private const int SectionPerPage = 20;
+    private static readonly TimeSpan RowTtl = TimeSpan.FromMinutes(20);
+
+    /// <summary>The same size View All pages by, which is also what the CI fixtures are recorded at.</summary>
+    private const int SectionPerPage = 25;
 
     private readonly IAniListClient _aniListClient;
     private readonly IAuthService _authService;
@@ -28,17 +30,28 @@ public partial class DiscoverPageModel : ObservableObject
     private readonly EntryActionCoordinator _entryActions;
     private readonly ListOperationRunner _listOps;
 
-    private bool _hasLoaded;
-    private DateTimeOffset _lastSuccessfulLoadUtc;
-
     /// <summary>
-    /// The DisplayAdultContent value the rows' current items were loaded under. Decides whether a
-    /// revisit has to refetch, and — since it describes exactly the policy the rows are holding —
-    /// is also what row paging is pinned to (#118). Assigned only on a successful load, so a failed
-    /// refresh deliberately leaves it describing the rows the user is still looking at.
+    /// The DisplayAdultContent value every row is loaded and paged under (#118): never a live
+    /// <c>AppSettings</c> read, or a commit landing mid-session would mix two policies on one page.
+    /// Moved only by <see cref="ClearRows"/>, which empties every row at the same time.
     /// </summary>
-    private bool _loadedWithAdultContent;
-    private bool _loadedAuthenticated;
+    private bool _pinnedAdultContent;
+    private bool _pinnedAuthenticated;
+
+    /// <summary>False until the first load has read the settings the rows are loaded under.</summary>
+    private bool _policyPinned;
+
+    /// <summary>The rows on or just below the screen, as last reported by the view. Starts with the
+    /// first one: the page opens on it, and only then is there a layout to report.</summary>
+    private IReadOnlyList<DiscoverRow> _inRange = [];
+
+    /// <summary>The running <see cref="LoadWantedRowsAsync"/>, or null when idle. Cancelled when the
+    /// rows are cleared under it.</summary>
+    private CancellationTokenSource? _activeLoop;
+    private Task _loop = Task.CompletedTask;
+
+    /// <summary>A reload that failed on a row still showing its old cards, waiting for its snackbar.</summary>
+    private Exception? _keptCardsFailure;
 
     /// <summary>Re-renders the row cards when the title language moves under them (#127).</summary>
     private readonly TitleProjectionWatcher _titleProjections = new();
@@ -70,17 +83,14 @@ public partial class DiscoverPageModel : ObservableObject
         _listOps = new ListOperationRunner(logger, feedback);
 
         // One row per section definition, in definition (= on-page) order. The 18+ rows always
-        // exist but stay empty (hidden) unless the adult toggle is on. Each row pages itself
-        // through BrowseAnime after being seeded by the single aliased Discover request.
+        // exist but are neither shown nor requested unless the adult toggle is on.
         Rows = DiscoverSectionDefinitions.All
             .Select(definition => new DiscoverRow(
                 definition,
-                // The seeded policy, not a live AppSettings read: page 2 must match the policy page
-                // 1 was seeded under, or a commit landing mid-session mixes 18+ and SFW items into
-                // one row (#118). Read from the field at call time, so a re-seed moves every row's
-                // paging onto the new policy together.
+                // Read from the field at call time, so clearing the rows moves them all onto the new
+                // policy together.
                 (page, _, ct) => DiscoverSectionFetch.PageAsync(
-                    _aniListClient, _timeProvider, definition, _loadedWithAdultContent, page, SectionPerPage, ct)))
+                    _aniListClient, _timeProvider, definition, _pinnedAdultContent, page, SectionPerPage, ct)))
             .ToList();
 
         // Shared long-press flows. A successful mutation is written back onto EVERY item showing
@@ -99,7 +109,8 @@ public partial class DiscoverPageModel : ObservableObject
     // ── Main page state ──────────────────────────────────────────────
     // Discover is public, so unlike Library there are no auth states:
     //   InitialLoading → Content | Error
-    //   Content        → Content (refresh keeps state) | Error (never: refresh failures keep Content)
+    //   Content        → Content (a failed refresh keeps the old cards) | Error (only when a policy
+    //                    change cleared every row and the reload then failed)
     //   Error          → InitialLoading (retry)
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CurrentStateKey))]
@@ -114,52 +125,37 @@ public partial class DiscoverPageModel : ObservableObject
     [ObservableProperty]
     private string _title = "Discover";
 
-    /// <summary>True when the singleton already holds sections a new page instance can show immediately.</summary>
-    public bool HasLoadedData => _hasLoaded && AnySectionHasItems;
-
-    private bool AnySectionHasItems => Rows.Any(row => row.HasItems);
+    /// <summary>True when the singleton already holds rows a new page instance can show immediately.</summary>
+    public bool HasLoadedData => Rows.Any(row => row.HasItems);
 
     // ── Sections ─────────────────────────────────────────────────────
 
     /// <summary>One row per <see cref="DiscoverSectionDefinitions"/> entry, in on-page order.
-    /// Fixed for the page model's life; rows hide themselves when empty.</summary>
+    /// Fixed for the page model's life; rows hide themselves when they load empty.</summary>
     public IReadOnlyList<DiscoverRow> Rows { get; }
 
     /// <summary>Horizontal Load More for one row (the carousel's scroll threshold command).</summary>
     [RelayCommand]
     private Task LoadMoreSection(string? sectionKey)
     {
-        if (!Enum.TryParse<DiscoverSection>(sectionKey, out var section))
-        {
-            return Task.CompletedTask;
-        }
-
-        var row = Rows.FirstOrDefault(r => r.Definition.Section == section);
+        var row = FindRow(sectionKey);
         if (row is null || !row.CanLoadMore)
         {
             return Task.CompletedTask;
         }
 
-        // A refresh being in flight means the row is not marked busy — PaginatedSection only knows
-        // about its own operations. That matters because DiscoverSectionFetch reads
-        // AppSettings.DisplayAdultContent live, per page: a Load More racing an adult-toggle
-        // refresh fetches under the NEW filter and appends onto items fetched under the OLD one,
-        // mixing 18+ results into a row that was SFW. A successful refresh re-Seeds and the
-        // generation bump discards the stray page, but a FAILED refresh never seeds — and Discover
-        // deliberately keeps showing content on refresh failure, so the mixed row is what the user
-        // is left looking at.
-        //
-        // Both flags are needed: IsBusy only goes up once the fetch starts, leaving the auth read
-        // ahead of it as an open window.
+        // A refresh in flight may be about to replace this row or clear it, so a page fetched now would
+        // be thrown away. Both flags are needed: IsBusy only goes up once the fetch starts, leaving the
+        // auth read ahead of it as an open window.
         if (IsBusy || _refreshEvaluating)
         {
             return Task.CompletedTask;
         }
 
         return _listOps.RunAsync(
-            $"Discover {section} · Load More",
+            $"Discover {row.Definition.Section} · Load More",
             "discover",
-            (int)section,
+            (int)row.Definition.Section,
             () => row.LoadMoreAsync(),
             () => row.Items.Count);
     }
@@ -179,19 +175,33 @@ public partial class DiscoverPageModel : ObservableObject
     private string _errorDetails = string.Empty;
 
     // ── Loading ──────────────────────────────────────────────────────
+    // Rows load one at a time, in on-page order, and only while they are in range of the screen
+    // (#236): AniList charges one rate-limit unit per row, batched into one request or not.
 
     public async Task LoadAsync(bool forceReload = false)
     {
-        if (IsBusy || _refreshEvaluating)
+        if (IsBusy)
         {
+            // The load already running covers this one, unless the 18+ setting or the sign-in moved
+            // since it began: someone can reach Settings and be back before the rows arrive.
+            if (await ApplyPolicyAsync())
+            {
+                await LoadRowsInRangeAsync();
+            }
+
+            return;
+        }
+
+        if (_refreshEvaluating)
+        {
+            // Still ahead of the policy check, which will read the settings as they are now.
             return;
         }
 
         // _refreshEvaluating is raised before the FIRST await, unlike IsBusy which is only set
         // once the fetch actually starts. The auth read in LoadCoreAsync suspends while IsBusy is
         // still false, so a row near its threshold could start a Load More that sailed past
-        // LoadMoreSection's IsBusy check, fetch under the new filter, and append onto rows still
-        // holding the old context. Gating Load More on IsBusy alone left exactly that window open.
+        // LoadMoreSection's IsBusy check and fetch under a policy about to be replaced.
         _refreshEvaluating = true;
         try
         {
@@ -201,101 +211,84 @@ public partial class DiscoverPageModel : ObservableObject
         {
             _refreshEvaluating = false;
         }
+
+        // A range reported while the load was finishing was left for it to pick up.
+        await LoadRowsInRangeAsync();
+    }
+
+    /// <summary>
+    /// Brings the page in line with the title language, 18+ setting and sign-in as they are now.
+    /// True when that cleared the rows.
+    /// </summary>
+    private async Task<bool> ApplyPolicyAsync()
+    {
+        // Ahead of the cache short-circuit in LoadCoreAsync: a title-language change has to reach the rows on
+        // screen even when the TTL means no fetch runs (#127). Not marked as rendered again when a row
+        // loads: rows load at different times, so one new row says nothing about the others.
+        _titleProjections.RefreshIfTitleLanguageChanged(AllItems());
+
+        // Two things invalidate the cached, viewer-relative rows:
+        //  - an auth flip: mediaListEntry chips ride the results, so they must be refetched.
+        //  - an adult-toggle flip: it changes both the query filters and which rows exist.
+        // Every row is cleared rather than left to be replaced: one below the fold would otherwise keep
+        // its 18+ cards until someone scrolled to it.
+        // SearchPageModel runs the same check against its own results in OnAppearingAsync.
+        var isAuthenticated = !string.IsNullOrWhiteSpace(await _authService.GetAccessTokenAsync());
+        var displayAdult = AppSettings.DisplayAdultContent;
+        var authChanged = isAuthenticated != _pinnedAuthenticated;
+        var adultChanged = displayAdult != _pinnedAdultContent;
+        var cleared = !_policyPinned || authChanged || adultChanged;
+        if (cleared)
+        {
+            _logger.LogInformation(
+                "Discover rows cleared (first={First}, authChanged={AuthChanged}, adultChanged={AdultChanged}).",
+                !_policyPinned, authChanged, adultChanged);
+            ClearRows(displayAdult, isAuthenticated);
+        }
+
+        if (!_inRange.Any(row => row.IsShown))
+        {
+            _inRange = [Rows[0]];
+        }
+
+        return cleared;
     }
 
     private async Task LoadCoreAsync(bool forceReload)
     {
-        // Ahead of the cache short-circuit below: a title-language change has to reach the rows on
-        // screen even when the TTL means no fetch runs (#127).
-        _titleProjections.RefreshIfTitleLanguageChanged(Rows.SelectMany(r => r.Items));
+        await ApplyPolicyAsync();
 
-        var displayAdult = AppSettings.DisplayAdultContent;
-        var now = _timeProvider.GetUtcNow();
-
-        // Two things invalidate the cached, viewer-relative section data:
-        //  - an auth flip: mediaListEntry chips ride the results, so they must be refetched.
-        //  - an adult-toggle flip: it changes both the query filters and which sections exist.
-        // SearchPageModel runs the same check against its own results in OnAppearingAsync.
-        var isAuthenticated = !string.IsNullOrWhiteSpace(await _authService.GetAccessTokenAsync());
-        var authChanged = _hasLoaded && isAuthenticated != _loadedAuthenticated;
-        var adultChanged = _hasLoaded && _loadedWithAdultContent != displayAdult;
-        if (authChanged || adultChanged)
+        foreach (var row in Rows)
         {
-            _logger.LogInformation(
-                "Discover cache invalidated (authChanged={AuthChanged}, adultChanged={AdultChanged}).",
-                authChanged, adultChanged);
-            forceReload = true;
+            if (forceReload)
+            {
+                row.MarkStale();
+            }
+
+            // A revisit retries a failed reload of cards still on screen, but not a row showing its own
+            // Retry — unless nothing is showing at all.
+            if (forceReload || row.HasItems || !HasLoadedData)
+            {
+                row.ResetFailure();
+            }
         }
 
-        if (!forceReload
-            && HasLoadedData
-            && _loadedWithAdultContent == displayAdult
-            && now - _lastSuccessfulLoadUtc < SectionsTtl)
+        if (NextWantedRow() is null && _activeLoop is null)
         {
-            _logger.LogDebug(
-                "Discover sections cache hit (age {AgeMinutes:F1}m < TTL) — skipping fetch.",
-                (now - _lastSuccessfulLoadUtc).TotalMinutes);
+            _logger.LogDebug("Discover rows on screen are fresh — skipping fetch.");
             CurrentState = PageState.Content;
             return;
         }
 
         IsBusy = true;
-        if (!HasLoadedData)
+        if (CurrentState == PageState.Error)
         {
             CurrentState = PageState.InitialLoading;
         }
 
         try
         {
-            var localNow = _timeProvider.GetLocalNow();
-            var (currentSeason, currentYear) = AniListSeason.Current(localNow);
-            var (nextSeason, nextYear) = AniListSeason.Next(localNow);
-
-            var sections = await _aniListClient.GetDiscoverSectionsAsync(
-                currentSeason, currentYear, nextSeason, nextYear,
-                filterAdult: !displayAdult,
-                includeAdultSections: displayAdult,
-                perPage: SectionPerPage);
-
-            // Re-seeding resets each row to page 1 and supersedes any in-flight row Load More.
-            foreach (var row in Rows)
-            {
-                row.Seed(SectionPageFor(sections, row.Definition.Section));
-            }
-
-            _hasLoaded = true;
-            _lastSuccessfulLoadUtc = _timeProvider.GetUtcNow();
-            // Also re-pins every row's paging onto the policy this seed used. Safe here rather than
-            // beside the Seed() calls above because nothing awaits in between, so no Load More can
-            // interleave.
-            _loadedWithAdultContent = displayAdult;
-            _loadedAuthenticated = isAuthenticated;
-
-            // The rows were just rebuilt from the current settings; nothing for the next appearance
-            // to re-project.
-            _titleProjections.MarkRendered();
-            CurrentState = PageState.Content;
-        }
-        catch (Exception ex)
-        {
-            var apiEx = ex as AniListApiException;
-
-            if (HasLoadedData)
-            {
-                // Stale rows beat a blank page; pull-to-refresh is the retry path.
-                await _feedback.ShowSnackbarAsync(apiEx?.UserTitle ?? "Refresh failed. Showing cached sections.");
-                CurrentState = PageState.Content;
-            }
-            else
-            {
-                ErrorTitle = apiEx?.UserTitle ?? "Something Went Wrong";
-                ErrorSubtitle = apiEx?.UserSubtitle ?? "An unexpected error occurred. Try again or check back later.";
-                ErrorIconGlyph = apiEx?.IconGlyph ?? Glyphs.Regular.ErrorCircle24;
-                CurrentState = PageState.Error;
-            }
-
-            _errorReportService.Record(ex, "Load Discover sections");
-            ErrorDetails = ex.Message;
+            await LoadRowsInRangeAsync(partOfRefresh: true);
         }
         finally
         {
@@ -303,18 +296,156 @@ public partial class DiscoverPageModel : ObservableObject
         }
     }
 
-    private static DiscoverSectionPage SectionPageFor(DiscoverSections sections, DiscoverSection section) => section switch
+    /// <summary>Takes the rows now on screen, or just below it, and loads the ones that need it.</summary>
+    public Task SetRowsInRangeAsync(IReadOnlyList<DiscoverRow> rows)
     {
-        DiscoverSection.Airing => sections.Airing,
-        DiscoverSection.Trending => sections.Trending,
-        DiscoverSection.Top => sections.Top,
-        DiscoverSection.TopMovies => sections.TopMovies,
-        DiscoverSection.AllTimePopular => sections.AllTimePopular,
-        DiscoverSection.Upcoming => sections.Upcoming,
-        DiscoverSection.PopularAdult => sections.PopularAdult,
-        DiscoverSection.TopRatedAdult => sections.TopRatedAdult,
-        _ => DiscoverSectionPage.Empty,
-    };
+        _inRange = rows;
+        return LoadRowsInRangeAsync();
+    }
+
+    [RelayCommand]
+    private Task RetryRow(string? sectionKey)
+    {
+        var row = FindRow(sectionKey);
+        if (row is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        row.ResetFailure();
+        if (!_inRange.Contains(row))
+        {
+            _inRange = [.. _inRange, row];
+        }
+
+        return LoadRowsInRangeAsync();
+    }
+
+    private async Task LoadRowsInRangeAsync(bool partOfRefresh = false)
+    {
+        // A load still deciding its policy starts the loop itself, with the latest range.
+        var blocked = _refreshEvaluating && !partOfRefresh && !IsBusy;
+        if (blocked || !_policyPinned || (CurrentState == PageState.Error && !partOfRefresh))
+        {
+            return;
+        }
+
+        if (_activeLoop is null)
+        {
+            _activeLoop = new CancellationTokenSource();
+            _loop = LoadWantedRowsAsync(_activeLoop);
+        }
+
+        await _loop;
+
+        if (_keptCardsFailure is { } failure)
+        {
+            // Stale rows beat a blank page; pull-to-refresh is the retry path.
+            _keptCardsFailure = null;
+            await _feedback.ShowSnackbarAsync(
+                (failure as AniListApiException)?.UserTitle ?? "Refresh failed. Showing cached sections.");
+        }
+    }
+
+    /// <summary>
+    /// The only place a row's first page is fetched. Asks for the next row again after each one, so a
+    /// fling skips rows already passed and there is never more than one request waiting.
+    /// </summary>
+    private async Task LoadWantedRowsAsync(CancellationTokenSource loop)
+    {
+        var cancellationToken = loop.Token;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested && NextWantedRow() is { } row)
+            {
+                try
+                {
+                    await row.LoadFirstPageAsync(_timeProvider, cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    OnRowFailed(row, ex);
+                    if (CurrentState == PageState.Error)
+                    {
+                        return;
+                    }
+
+                    continue;
+                }
+
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    CurrentState = PageState.Content;
+                }
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeLoop, loop))
+            {
+                _activeLoop = null;
+            }
+        }
+    }
+
+    private DiscoverRow? NextWantedRow()
+    {
+        var now = _timeProvider.GetUtcNow();
+        return Rows.FirstOrDefault(row => _inRange.Contains(row) && row.WantsLoad(now, RowTtl));
+    }
+
+    private void OnRowFailed(DiscoverRow row, Exception ex)
+    {
+        var apiEx = ex as AniListApiException;
+        _errorReportService.Record(ex, $"Load Discover row {row.Definition.Section}");
+        ErrorDetails = ex.Message;
+
+        if (row.HasItems)
+        {
+            _keptCardsFailure ??= ex;
+        }
+
+        if (!HasLoadedData)
+        {
+            // Nothing to show, so the whole page says so, and the loop stops there.
+            ErrorTitle = apiEx?.UserTitle ?? "Something Went Wrong";
+            ErrorSubtitle = apiEx?.UserSubtitle ?? "An unexpected error occurred. Try again or check back later.";
+            ErrorIconGlyph = apiEx?.IconGlyph ?? Glyphs.Regular.ErrorCircle24;
+            CurrentState = PageState.Error;
+        }
+        else if (apiEx?.Kind == ApiErrorKind.RateLimited)
+        {
+            // Every other row would be refused too, so none of them is sent.
+            while (NextWantedRow() is { } next)
+            {
+                next.MarkFailed();
+            }
+        }
+    }
+
+    private void ClearRows(bool displayAdult, bool isAuthenticated)
+    {
+        _activeLoop?.Cancel();
+        _activeLoop = null;
+        _keptCardsFailure = null;
+
+        // Pinned before any row is fetched, so page 1 and every page after it agree (#118).
+        _policyPinned = true;
+        _pinnedAdultContent = displayAdult;
+        _pinnedAuthenticated = isAuthenticated;
+
+        foreach (var row in Rows)
+        {
+            row.Clear(displayAdult);
+        }
+    }
+
+    private DiscoverRow? FindRow(string? sectionKey) => Rows.FirstOrDefault(row => row.SectionKey == sectionKey);
 
     partial void OnCurrentStateChanged(PageState oldValue, PageState newValue)
         => _logger.LogInformation("PageState: {OldState} → {NewState} (key={StateKey})", oldValue, newValue, CurrentStateKey ?? "(null)");
