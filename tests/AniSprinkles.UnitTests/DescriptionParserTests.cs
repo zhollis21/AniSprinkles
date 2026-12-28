@@ -242,7 +242,7 @@ public class DescriptionParserTests
         var result = DescriptionParser.Parse(input);
 
         Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, true, false]));
-        Assert.That(result.Stats[1].Value, Is.EqualTo(value));
+        Assert.That(SpoilerHtmlProcessor.Process(result.Stats[1].Value, reveal: true), Is.EqualTo(value));
     }
 
     [Test]
@@ -308,7 +308,7 @@ public class DescriptionParserTests
     {
         var result = DescriptionParser.Parse($"{row}\n__Age:__ 19");
 
-        Assert.That(result.Stats.Select(s => s.Value), Is.EqualTo([value, "19"]));
+        Assert.That(result.Stats.Select(s => SpoilerHtmlProcessor.Process(s.Value, reveal: true)), Is.EqualTo([value, "19"]));
         Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, false]));
         Assert.That(result.Prose, Is.Empty);
     }
@@ -349,7 +349,18 @@ public class DescriptionParserTests
         var stat = DescriptionParser.Parse($"__Status:__ {value}").Stats.Single();
 
         Assert.That(stat.IsValueSpoiler, Is.True);
-        Assert.That(stat.Value, Is.EqualTo(expected));
+        Assert.That(SpoilerHtmlProcessor.Process(stat.Value, reveal: true), Is.EqualTo(expected));
+    }
+
+    // "_Note:_secret" is not italic, so the text either side of a removed marker must not join up
+    // before the Markdown has been read.
+    [TestCase("__Status:__ ~!_Note:_~!secret!~!~")]
+    [TestCase("~!__Status:__ _Note:_~!secret!~!~")]
+    public void Parse_MarkdownNextToANestedMarker_StillRendersOnceRevealed(string input)
+    {
+        var stat = DescriptionParser.Parse(input).Stats.Single();
+
+        Assert.That(SpoilerHtmlProcessor.Process(stat.Value, reveal: true), Is.EqualTo("<i>Note:</i>secret"));
     }
 
     [Test]

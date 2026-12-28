@@ -31,6 +31,13 @@ internal static class SpoilerMarkup
     public const string Open = "~!";
     public const string Close = "!~";
 
+    /// <summary>
+    /// Left where a marker was removed, so the text either side of it cannot join up into Markdown the
+    /// author never wrote. A private-use character that nothing in the Markdown pass matches;
+    /// <see cref="SpoilerHtmlProcessor"/> takes it out afterwards.
+    /// </summary>
+    public const char Seam = '\uE002';
+
     // AniList's own rule: a label follows the marker directly and holds no curly braces, angle
     // brackets or line breaks. Anything else in braces is part of the spoiler, and so is a "label"
     // the spoiler closes inside.
@@ -106,15 +113,15 @@ internal static class SpoilerMarkup
     public static string StripOpening(string text)
         => text[(Open.Length + LeadingLabel.Match(text, Open.Length).Length)..].TrimStart();
 
-    /// <summary>Replaces every marker, along with the label an opening one carries.</summary>
+    /// <summary>Puts a <see cref="Seam"/> in place of every marker, along with the label an opening one carries.</summary>
     /// <param name="depth">How many spoilers were already open before <paramref name="text"/>.</param>
-    public static string ReplaceMarkers(string text, string replacement, int depth = 0)
+    public static string RemoveMarkers(string text, int depth = 0)
     {
         var result = new StringBuilder();
         var position = 0;
         foreach (var marker in Scan(text, depth))
         {
-            result.Append(text, position, marker.Start - position).Append(replacement);
+            result.Append(text, position, marker.Start - position).Append(Seam);
             position = marker.End;
         }
 

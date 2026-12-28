@@ -143,12 +143,12 @@ public static class DescriptionParser
         var isValueSpoiler = !isRowSpoiler && IsOneSpoiler(value);
         if (isValueSpoiler)
         {
-            value = SpoilerMarkup.ReplaceMarkers(value, string.Empty).Trim();
+            value = RemoveMarkers(value, depth: 0);
         }
         else if (isRowSpoiler)
         {
             // The row is hidden as a whole, so markers left inside it have nothing more to say.
-            value = SpoilerMarkup.ReplaceMarkers(value, string.Empty, Math.Max(1, openSpoilers.Depth)).Trim();
+            value = RemoveMarkers(value, Math.Max(1, openSpoilers.Depth));
             if (value.Length == 0)
             {
                 return null;
@@ -165,6 +165,10 @@ public static class DescriptionParser
             IsValueSpoiler = isValueSpoiler,
         };
     }
+
+    // A seam only matters between two pieces of text.
+    private static string RemoveMarkers(string value, int depth)
+        => SpoilerMarkup.RemoveMarkers(value, depth).Trim(' ', '\t', SpoilerMarkup.Seam);
 
     // One spoiler from end to end, as opposed to text that starts with one and ends with another.
     private static bool IsOneSpoiler(string text)
@@ -209,7 +213,13 @@ public sealed class ParsedDescription
 public sealed class DescriptionStatRow
 {
     public required string Label { get; init; }
+
+    /// <summary>
+    /// Still Markdown, and can hold a <see cref="SpoilerMarkup.Seam"/>: show it through
+    /// <see cref="SpoilerHtmlProcessor"/>, never directly.
+    /// </summary>
     public required string Value { get; init; }
+
     public bool IsRowSpoiler { get; init; }
 
     /// <summary>The whole value is one spoiler. <see cref="Value"/> has had its markers removed.</summary>

@@ -17,19 +17,16 @@ namespace AniSprinkles.Utilities;
 public static class SpoilerHtmlProcessor
 {
     // Private-use characters, which nothing in the Markdown pass matches and no bio contains.
-    // A hidden spoiler becomes PlaceholderStart + its index + PlaceholderEnd. When revealing, each
-    // marker becomes a RevealedMarker rather than nothing, so the text either side of it cannot join
-    // up into Markdown the author never wrote.
+    // A hidden spoiler becomes PlaceholderStart + its index + PlaceholderEnd.
     private const char PlaceholderStart = '\uE000';
     private const char PlaceholderEnd = '\uE001';
-    private const char RevealedMarker = '\uE002';
 
     private static readonly Regex Placeholder = new(
         $"{PlaceholderStart}([0-9]+){PlaceholderEnd}",
         RegexOptions.Compiled);
 
     private static readonly Regex ReservedCharacters = new(
-        $"[{PlaceholderStart}{PlaceholderEnd}{RevealedMarker}]",
+        $"[{PlaceholderStart}{PlaceholderEnd}]",
         RegexOptions.Compiled);
 
     public static string Process(string? raw, bool reveal)
@@ -49,17 +46,19 @@ public static class SpoilerHtmlProcessor
             var region = regions[i];
             prepared.Append(text, position, region.Start - position);
             prepared.Append(reveal
-                ? SpoilerMarkup.ReplaceMarkers(text[region.Start..region.End], RevealedMarker.ToString())
+                ? SpoilerMarkup.RemoveMarkers(text[region.Start..region.End])
                 : string.Create(CultureInfo.InvariantCulture, $"{PlaceholderStart}{i}{PlaceholderEnd}"));
             position = region.End;
         }
 
         prepared.Append(text, position, text.Length - position);
 
-        var html = AniListMarkdownProcessor.Process(prepared.ToString());
+        // Seams are here when revealing, and in a stat value DescriptionParser took markers out of.
+        var html = AniListMarkdownProcessor.Process(prepared.ToString())
+            .Replace(SpoilerMarkup.Seam.ToString(), string.Empty, StringComparison.Ordinal);
 
         return reveal
-            ? html.Replace(RevealedMarker.ToString(), string.Empty, StringComparison.Ordinal)
+            ? html
             : Placeholder.Replace(
                 html,
                 match => Chip(regions[int.Parse(match.Groups[1].ValueSpan, CultureInfo.InvariantCulture)].Label));
