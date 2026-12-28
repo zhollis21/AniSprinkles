@@ -7,6 +7,21 @@ namespace AniSprinkles.Utilities;
 /// <param name="Label">The author's label, or empty when there is none.</param>
 internal readonly record struct SpoilerRegion(int Start, int End, string Label);
 
+/// <summary>The spoilers still open at some point in a text.</summary>
+/// <param name="Depth">How many there are.</param>
+/// <param name="Label">The outermost one's label, or empty when there is none.</param>
+internal readonly record struct OpenSpoilers(int Depth, string Label)
+{
+    public static OpenSpoilers None { get; } = new(0, string.Empty);
+
+    /// <summary>
+    /// The markers that open them again. Each carries a label, even an empty one, because bare markers
+    /// in a row (<c>~!~!</c>) contain a closing one.
+    /// </summary>
+    public string Reopen()
+        => Depth == 0 ? string.Empty : $"~!{{{Label}}}" + string.Concat(Enumerable.Repeat("~!{}", Depth - 1));
+}
+
 /// <summary>
 /// Reads AniList's spoiler markup: <c>~!text!~</c>, <c>~!{Label} text!~</c>, and spoilers inside
 /// spoilers. The one place that decides which markers belong together.
@@ -63,14 +78,19 @@ internal static class SpoilerMarkup
         return regions;
     }
 
-    /// <summary>How many spoilers are still open after <paramref name="line"/>.</summary>
+    /// <summary>The spoilers still open after <paramref name="line"/>.</summary>
     /// <param name="following">The text after it, which can settle what a marker on the line means.</param>
-    /// <param name="depth">How many were already open before it.</param>
-    public static int DepthAfter(string line, string following, int depth)
-        => Scan(line + following, depth)
-            .TakeWhile(marker => marker.Start < line.Length)
-            .Select(marker => marker.DepthAfter)
-            .LastOrDefault(depth);
+    /// <param name="open">Those already open before it.</param>
+    public static OpenSpoilers OpenAfter(string line, string following, OpenSpoilers open)
+    {
+        foreach (var marker in Scan(line + following, open.Depth).TakeWhile(marker => marker.Start < line.Length))
+        {
+            var isOutermost = marker.IsOpen && open.Depth == 0;
+            open = new OpenSpoilers(marker.DepthAfter, isOutermost ? marker.Label : open.Label);
+        }
+
+        return open;
+    }
 
     /// <summary>
     /// How many of the <paramref name="depth"/> spoilers already open before <paramref name="text"/>

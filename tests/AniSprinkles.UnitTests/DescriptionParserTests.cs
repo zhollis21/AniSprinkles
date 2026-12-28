@@ -319,6 +319,8 @@ public class DescriptionParserTests
     [TestCase("__A:__ ~!one ~!two\nSecret one!~ after")]
     // The inner spoiler opens with strikethrough on one line and closes on the next.
     [TestCase("~!__A:__ one ~!~~two\nSecret one~~!~ Secret two!~ after")]
+    // Three levels: the markers put back must not read as closing each other.
+    [TestCase("~!__A:__ one ~!two ~!three\nSecret.!~!~!~ after")]
     public void Parse_NestedSpoilerSplitAcrossLines_StaysHiddenInTheProse(string input)
     {
         var result = DescriptionParser.Parse(input);
@@ -328,6 +330,26 @@ public class DescriptionParserTests
         Assert.That(result.Stats.All(s => s.IsRowSpoiler), Is.True);
         Assert.That(hidden, Does.EndWith("[spoiler]</span> after"));
         Assert.That(hidden, Does.Not.Contain("Secret").And.Not.Contain("three"));
+    }
+
+    [TestCase("~!{Ending} __Status:__ Dead\nSecret prose.!~", "[Ending]")]
+    [TestCase("~!{Ending} __Status:__ Dead\n__Age:__ 19 ~!{Inner} x\nSecret prose.!~!~", "[Ending]")]
+    [TestCase("~!{First} __Status:__ Dead!~\n~!{Second} __Age:__ 19\nSecret prose.!~", "[Second]")]
+    public void Parse_LabelledBlockThatRunsIntoProse_KeepsItsLabelThere(string input, string chip)
+    {
+        var hidden = SpoilerHtmlProcessor.Process(DescriptionParser.Parse(input).Prose, reveal: false);
+
+        Assert.That(hidden, Does.Contain(chip).And.Not.Contain("Secret").And.Not.Contain("Inner"));
+    }
+
+    [TestCase("~!one ~!{Ending} two!~", "one  two")]
+    [TestCase("~!one ~!{Ending} two!~ three!~", "one  two three")]
+    public void Parse_ValueSpoilerWithAnotherInside_LosesEveryMarkerAndLabel(string value, string expected)
+    {
+        var stat = DescriptionParser.Parse($"__Status:__ {value}").Stats.Single();
+
+        Assert.That(stat.IsValueSpoiler, Is.True);
+        Assert.That(stat.Value, Is.EqualTo(expected));
     }
 
     [Test]
