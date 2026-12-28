@@ -199,6 +199,88 @@ public class DescriptionParserTests
         Assert.That(result.Prose, Does.Not.Contain("True Devil Fruit"));
     }
 
+    // ---- Labels, nesting and spoilers that outlive their line (#237) --------------------------------
+
+    [TestCase("~!{Ending} __Status:__ Dead!~\n__B:__ 2")]
+    [TestCase("~!{Ending}__Status:__ Dead\n!~\n__B:__ 2")]
+    public void Parse_LabelledSpoilerRow_IsStillAStatWithoutItsLabel(string input)
+    {
+        // The label sits where the stat's own bold marker was expected, so the row used to fail to
+        // parse and take every row after it into the prose.
+        var result = DescriptionParser.Parse(input);
+
+        Assert.That(result.Stats.Select(s => s.Label), Is.EqualTo(["Status", "B"]));
+        Assert.That(result.Stats[0].Value, Is.EqualTo("Dead"));
+        Assert.That(result.Stats[0].IsRowSpoiler, Is.True);
+        Assert.That(result.Stats[1].IsRowSpoiler, Is.False);
+        Assert.That(result.Prose, Is.Empty);
+    }
+
+    [Test]
+    public void Parse_LabelledSpoilerValue_LosesItsLabel()
+    {
+        var stat = DescriptionParser.Parse("__Status:__ ~!{Ending} Dead!~").Stats.Single();
+
+        Assert.That(stat.IsValueSpoiler, Is.True);
+        Assert.That(stat.Value, Is.EqualTo("Dead"));
+    }
+
+    [Test]
+    public void Parse_NestedSpoilerInsideABlock_DoesNotCloseTheBlock()
+    {
+        var result = DescriptionParser.Parse("~!__A:__ one ~!deep!~\n__B:__ two!~\n__C:__ three");
+
+        Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, true, false]));
+        Assert.That(result.Stats[1].Value, Is.EqualTo("two"));
+    }
+
+    [TestCase("~!__A:__ one\n__B:__ two!~ more\n__C:__ three", "two more")]
+    [TestCase("~!__A:__ one\n__B:__ two ~!{Deep} three!~!~\n__C:__ three", "two  three")]
+    public void Parse_RowInsideABlock_CarriesNoMarkers(string input, string value)
+    {
+        // The whole row is hidden, so markers inside it have no job left and would show once revealed.
+        var result = DescriptionParser.Parse(input);
+
+        Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, true, false]));
+        Assert.That(result.Stats[1].Value, Is.EqualTo(value));
+    }
+
+    [Test]
+    public void Parse_ValueWithTwoSpoilers_IsNotOneBigSpoiler()
+    {
+        // Character 84769's shape. It starts with ~! and ends with !~, but they are different spoilers.
+        var stat = DescriptionParser.Parse("__Born:__ ~!Floor!~ or ~!Tower!~").Stats.Single();
+
+        Assert.That(stat.IsValueSpoiler, Is.False);
+        Assert.That(stat.HasSpoiler, Is.True);
+        Assert.That(stat.Value, Is.EqualTo("~!Floor!~ or ~!Tower!~"));
+    }
+
+    [Test]
+    public void Parse_ValueWhoseSpoilerClosesOnALaterLine_BelongsToTheProse()
+    {
+        // Character 154749's shape. Split between a stat and the prose, neither half has both markers
+        // and neither gets masked.
+        var result = DescriptionParser.Parse("__Species:__ Human\n__Abilities:__~! Regrows\nHeals\n!~\n\nProse.");
+
+        Assert.That(result.Stats.Select(s => s.Label), Is.EqualTo(["Species"]));
+        Assert.That(result.Prose, Does.StartWith("__Abilities:__~! Regrows"));
+        Assert.That(SpoilerHtmlProcessor.Process(result.Prose, reveal: false), Does.Not.Contain("Regrows").And.Not.Contain("Heals"));
+    }
+
+    [Test]
+    public void Parse_SpoilerBlockThatRunsFromStatsIntoProse_StaysHiddenInTheProse()
+    {
+        // The opening marker leaves with the stat row, so the prose half needs one of its own.
+        var result = DescriptionParser.Parse("~!__A:__ one\nSecret prose.!~\n\nPublic prose.");
+        var hidden = SpoilerHtmlProcessor.Process(result.Prose, reveal: false);
+
+        Assert.That(result.Stats.Single().IsRowSpoiler, Is.True);
+        Assert.That(hidden, Does.Not.Contain("Secret"));
+        Assert.That(hidden, Does.Contain("Public prose."));
+        Assert.That(hidden, Does.Not.Contain("!~"));
+    }
+
     [Test]
     public void Parse_SpoilerBlockThatNeverCloses_StillKeepsItsRowsAsSpoilers()
     {

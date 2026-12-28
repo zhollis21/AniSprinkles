@@ -36,7 +36,7 @@ public static class DescriptionParser
         var stats = new List<DescriptionStatRow>();
         var proseBuilder = new StringBuilder();
         var foundProse = false;
-        var inSpoilerBlock = false;
+        var spoilerDepth = 0;
 
         foreach (var rawLine in description.Split('\n'))
         {
@@ -50,10 +50,17 @@ public static class DescriptionParser
                 continue;
             }
 
+            // A block of spoiler rows can close on a line of its own, which is neither a stat nor prose.
+            if (!foundProse && spoilerDepth > 0 && line == SpoilerMarkup.Close)
+            {
+                spoilerDepth--;
+                continue;
+            }
+
             DescriptionStatRow? stat = null;
             if (!foundProse)
             {
-                stat = TryParseStatLine(line, ref inSpoilerBlock);
+                stat = TryParseStatLine(line, ref spoilerDepth);
             }
 
             if (stat is not null)
@@ -67,44 +74,57 @@ public static class DescriptionParser
             }
         }
 
+        var prose = proseBuilder.ToString().Trim();
+
+        // A spoiler that opened on a stat row and runs on into the prose left its opening marker on
+        // the row, so the prose needs one of its own to stay hidden. Without a closing marker there is
+        // nothing to pair it with, and it would only show up as text.
+        if (spoilerDepth > 0 && prose.Contains(SpoilerMarkup.Close, StringComparison.Ordinal))
+        {
+            prose = string.Concat(Enumerable.Repeat(SpoilerMarkup.Open, spoilerDepth)) + prose;
+        }
+
         return new ParsedDescription
         {
             Stats = stats,
-            Prose = proseBuilder.ToString().Trim(),
+            Prose = prose,
         };
     }
 
-    /// <param name="inSpoilerBlock">
-    /// Carries "we are inside a <c>~!…!~</c> block that opened on an earlier line" across lines.
-    /// AniList wraps several consecutive stat rows in one block rather than marking each row, and
-    /// handling only the single-line form meant the opening line failed to parse — which ended the
-    /// stats section early and dropped every row after it, spoiler or not, into the prose card.
+    /// <param name="spoilerDepth">
+    /// Carries how many spoilers opened on earlier lines are still open. AniList wraps several
+    /// consecutive stat rows in one block rather than marking each row, and handling only the
+    /// single-line form meant the opening line failed to parse — which ended the stats section early
+    /// and dropped every row after it, spoiler or not, into the prose card. Only updated when the line
+    /// is a stat row, so it still describes where the prose begins when it isn't.
     /// </param>
-    private static DescriptionStatRow? TryParseStatLine(string line, ref bool inSpoilerBlock)
+    private static DescriptionStatRow? TryParseStatLine(string line, ref int spoilerDepth)
     {
-        var isRowSpoiler = inSpoilerBlock;
+        var depthAfter = SpoilerMarkup.DepthAfter(line, spoilerDepth);
+        var isRowSpoiler = spoilerDepth > 0;
 
-        if (inSpoilerBlock)
+        if (isRowSpoiler)
         {
-            if (line.EndsWith("!~", StringComparison.Ordinal))
+            if (depthAfter == 0 && line.EndsWith(SpoilerMarkup.Close, StringComparison.Ordinal))
             {
-                inSpoilerBlock = false;
-                line = line[..^2].TrimEnd();
+                line = line[..^SpoilerMarkup.Close.Length].TrimEnd();
             }
         }
-        else if (line.StartsWith("~!", StringComparison.Ordinal))
+        else if (line.StartsWith(SpoilerMarkup.Open, StringComparison.Ordinal))
         {
             isRowSpoiler = true;
 
-            // Length guard: "~!" on its own would make the range below throw.
-            if (line.Length >= 4 && line.EndsWith("!~", StringComparison.Ordinal))
+            if (depthAfter > 0)
             {
-                line = line[2..^2].Trim();
+                line = SpoilerMarkup.StripOpening(line);
+            }
+            else if (IsOneSpoiler(line))
+            {
+                line = StripSpoiler(line);
             }
             else
             {
-                inSpoilerBlock = true;
-                line = line[2..].TrimStart();
+                return null;
             }
         }
 
@@ -121,15 +141,26 @@ public static class DescriptionParser
             return null;
         }
 
-        // Detect inline spoiler wrapping the entire value (label visible, value hidden).
-        var isValueSpoiler = false;
-        if (!isRowSpoiler
-            && value.StartsWith("~!", StringComparison.Ordinal)
-            && value.EndsWith("!~", StringComparison.Ordinal))
+        // A spoiler that opens in the value and closes further down can only be hidden in one piece,
+        // so the row belongs with the lines it runs on into.
+        if (!isRowSpoiler && depthAfter > 0)
         {
-            isValueSpoiler = true;
-            value = value[2..^2].Trim();
+            return null;
         }
+
+        // Detect inline spoiler wrapping the entire value (label visible, value hidden).
+        var isValueSpoiler = !isRowSpoiler && IsOneSpoiler(value);
+        if (isValueSpoiler)
+        {
+            value = StripSpoiler(value);
+        }
+        else if (isRowSpoiler)
+        {
+            // The row is hidden as a whole, so markers left inside it have nothing more to say.
+            value = SpoilerMarkup.ReplaceMarkers(value, string.Empty);
+        }
+
+        spoilerDepth = depthAfter;
 
         return new DescriptionStatRow
         {
@@ -139,6 +170,13 @@ public static class DescriptionParser
             IsValueSpoiler = isValueSpoiler,
         };
     }
+
+    // One spoiler from end to end, as opposed to text that starts with one and ends with another.
+    private static bool IsOneSpoiler(string text)
+        => SpoilerMarkup.FindRegions(text) is [var region] && region.Start == 0 && region.End == text.Length;
+
+    private static string StripSpoiler(string text)
+        => SpoilerMarkup.StripOpening(text[..^SpoilerMarkup.Close.Length]).TrimEnd();
 }
 
 public sealed class ParsedDescription

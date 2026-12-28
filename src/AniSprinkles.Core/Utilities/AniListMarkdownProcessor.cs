@@ -8,7 +8,8 @@ namespace AniSprinkles.Utilities;
 /// <c>img(url)</c>, plus AniList's <c>~!spoiler!~</c> form). MAUI <c>Label.TextType="Html"</c>
 /// only renders the HTML half, so the Markdown leftovers leak through verbatim — for example
 /// <c>__Height:__ 172 cm</c> shows literal underscores. This helper rewrites the Markdown
-/// fragments into their HTML equivalents (or strips them) before the spoiler processor runs,
+/// fragments into their HTML equivalents (or strips them) on behalf of
+/// <see cref="SpoilerHtmlProcessor"/>, which has already taken the spoiler markers out,
 /// so the final string is something <c>Html.fromHtml</c> can render cleanly.
 /// </summary>
 public static class AniListMarkdownProcessor

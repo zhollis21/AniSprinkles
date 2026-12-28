@@ -67,6 +67,99 @@ public class SpoilerHtmlProcessorTests
         Assert.That(hidden, Does.Not.Contain("line two"));
     }
 
+    // ---- Labels (#237) ------------------------------------------------------------------------------
+
+    [TestCase("x ~!{Ending Spoiler} Bobby dies!~ y", "[Ending Spoiler]")]
+    [TestCase("x ~!{  Ending  } Bobby dies!~ y", "[Ending]")]
+    [TestCase("x ~!{Ending}\nBobby dies\n!~ y", "[Ending]")]
+    [TestCase("x ~!{__Big__ *twist*} Bobby dies!~ y", "[__Big__ *twist*]")]
+    [TestCase("x ~!{A & B} Bobby dies!~ y", "[A &amp; B]")]
+    [TestCase("x ~!{A &amp; B} Bobby dies!~ y", "[A &amp; B]")]
+    [TestCase("x ~!{} Bobby dies!~ y", "[spoiler]")]
+    [TestCase("x ~!{  } Bobby dies!~ y", "[spoiler]")]
+    public void Process_LabelledSpoiler_ShowsTheLabelOnlyWhileHidden(string input, string chip)
+    {
+        var hidden = SpoilerHtmlProcessor.Process(input, reveal: false);
+        var revealed = SpoilerHtmlProcessor.Process(input, reveal: true);
+
+        Assert.That(hidden, Does.Contain(chip));
+        Assert.That(hidden, Does.Not.Contain("Bobby"));
+        Assert.That(revealed, Does.Contain("Bobby dies"));
+        Assert.That(revealed, Does.Not.Contain("{"));
+        Assert.That(revealed, Does.Not.Contain("}"));
+    }
+
+    // AniList: labels may not contain curly braces, angle brackets or line breaks, and the label
+    // follows the marker directly. Anything else is the spoiler's own text.
+    [TestCase("~!{a<b} Bobby!~")]
+    [TestCase("~!{a\nb} Bobby!~")]
+    [TestCase("~!{a{b} Bobby!~")]
+    [TestCase("~!{never closed Bobby!~")]
+    [TestCase("~! {spaced} Bobby!~")]
+    public void Process_BracesThatAreNotALabel_StayPartOfTheSpoiler(string input)
+    {
+        Assert.That(SpoilerHtmlProcessor.Process(input, reveal: false), Does.Contain("[spoiler]"));
+        Assert.That(SpoilerHtmlProcessor.Process(input, reveal: false), Does.Not.Contain("Bobby"));
+        Assert.That(SpoilerHtmlProcessor.Process(input, reveal: true), Does.Contain("{"));
+    }
+
+    // ---- Nesting (#237) -----------------------------------------------------------------------------
+
+    [TestCase("a ~!one ~!two!~ three!~ b")]
+    [TestCase("a ~!one ~!two ~!three!~ two!~ one!~ b")]
+    [TestCase("a ~!~!one!~ two ~!three!~!~ b")]
+    [TestCase("a ~!{L} one ~!{M} two!~ three!~ b")]
+    public void Process_NestedSpoiler_HidesUpToTheOuterClose(string input)
+    {
+        var hidden = SpoilerHtmlProcessor.Process(input, reveal: false);
+        var revealed = SpoilerHtmlProcessor.Process(input, reveal: true);
+
+        Assert.That(hidden, Does.StartWith("a <span"));
+        Assert.That(hidden, Does.EndWith("</span> b"));
+        Assert.That(hidden, Does.Not.Contain("one").And.Not.Contain("two").And.Not.Contain("three"));
+        Assert.That(revealed, Does.Contain("one").And.Contain("two").And.Contain("three"));
+        Assert.That(revealed, Does.Not.Contain("~!").And.Not.Contain("!~").And.Not.Contain("{"));
+    }
+
+    [Test]
+    public void Process_OuterSpoilerThatNeverCloses_HidesToTheLastClose()
+    {
+        // Which marker was forgotten is unknowable, so hide everything it could have meant.
+        var hidden = SpoilerHtmlProcessor.Process("a ~!one ~!two!~ three ~!four!~ b", reveal: false);
+
+        Assert.That(hidden, Does.StartWith("a <span"));
+        Assert.That(hidden, Does.EndWith("</span> b"));
+        Assert.That(hidden, Does.Not.Contain("one").And.Not.Contain("three").And.Not.Contain("four"));
+    }
+
+    [TestCase("a ~!one b")]
+    [TestCase("a one!~ b")]
+    [TestCase("!~ a ~!")]
+    public void Process_MarkerWithNoPartner_IsLeftAlone(string input)
+    {
+        Assert.That(SpoilerHtmlProcessor.Process(input, reveal: false), Is.EqualTo(input));
+        Assert.That(SpoilerHtmlProcessor.Process(input, reveal: true), Is.EqualTo(input));
+        Assert.That(SpoilerHtmlProcessor.ContainsSpoilers(input), Is.False);
+    }
+
+    // ---- Spoilers next to Markdown (#237) ------------------------------------------------------------
+
+    [TestCase("_Note:_~!secret!~", "<i>Note:</i>secret")]
+    [TestCase("~!one!~~!two!~~!three!~", "onetwothree")]
+    public void Process_Reveal_DoesNotLetTheTextAroundAMarkerJoinIntoMarkdown(string input, string expected)
+        => Assert.That(SpoilerHtmlProcessor.Process(input, reveal: true), Is.EqualTo(expected));
+
+    [Test]
+    public void Process_PlaceholderCharactersInTheBio_CannotStandInForASpoiler()
+    {
+        // Spoilers are held as an index between two private-use characters. A bio carrying its own
+        // would otherwise name a spoiler that doesn't exist.
+        var hidden = SpoilerHtmlProcessor.Process("a \uE0007\uE001 ~!secret!~", reveal: false);
+
+        Assert.That(hidden, Does.StartWith("a 7 <span"));
+        Assert.That(hidden, Does.Not.Contain("secret"));
+    }
+
     [Test]
     public void ContainsSpoilers_DetectsPresence()
     {
