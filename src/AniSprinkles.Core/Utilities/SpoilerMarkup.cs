@@ -133,22 +133,23 @@ internal static class SpoilerMarkup
     private static IEnumerable<Marker> Scan(string text, int depth)
     {
         var position = 0;
+        var markerEnd = 0;
         while (position < text.Length - 1)
         {
-            if (StartsWith(text, position, Open) && !(depth > 0 && IsTildeThenClose(text, position)))
+            if (StartsWith(text, position, Open) && !(depth > 0 && IsTildeThenClose(text, position, markerEnd)))
             {
                 var label = LeadingLabel.Match(text, position + Open.Length);
                 var end = position + Open.Length + label.Length;
                 depth++;
                 yield return new Marker(position, end, IsOpen: true, label.Groups["label"].Value.Trim(), depth);
-                position = end;
+                position = markerEnd = end;
             }
             else if (StartsWith(text, position, Close))
             {
                 var end = position + Close.Length;
                 depth = Math.Max(0, depth - 1);
                 yield return new Marker(position, end, IsOpen: false, string.Empty, depth);
-                position = end;
+                position = markerEnd = end;
             }
             else
             {
@@ -162,7 +163,10 @@ internal static class SpoilerMarkup
     // because reading them as openings would leave the spoiler unclosed and on show. Anything else
     // means openings, and so does "~~", which is strikethrough at the start of a spoiler inside this
     // one, as long as a close is still to come.
-    private static bool IsTildeThenClose(string text, int position)
+    // A single tilde can start a spoiler too ("one ~!~two!~"). That is what it does when it leads
+    // straight into text and nothing it could be the end of comes before it: only a space, another
+    // marker (which ends at markerEnd) or the start of the text. "one~!~two" stays a close.
+    private static bool IsTildeThenClose(string text, int position, int markerEnd)
     {
         if (!StartsWith(text, position + 1, Close))
         {
@@ -178,7 +182,12 @@ internal static class SpoilerMarkup
         var endsInTilde = StartsWith(text, runEnd, "~")
             && (!StartsWith(text, runEnd, "~~") || StartsWith(text, runEnd + 1, Open));
 
-        return endsInTilde || text.IndexOf(Close, runEnd, StringComparison.Ordinal) < 0;
+        var startsWord = (position == markerEnd || char.IsWhiteSpace(text[position - 1]))
+            && runEnd + 1 < text.Length
+            && text[runEnd + 1] != '~'
+            && !char.IsWhiteSpace(text[runEnd + 1]);
+
+        return (endsInTilde && !startsWord) || text.IndexOf(Close, runEnd, StringComparison.Ordinal) < 0;
     }
 
     private static bool StartsWith(string text, int position, string marker)

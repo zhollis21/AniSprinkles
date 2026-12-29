@@ -157,6 +157,31 @@ public class SpoilerHtmlProcessorTests
         Assert.That(SpoilerHtmlProcessor.ContainsSpoilers(input), Is.True);
     }
 
+    // A tilde that starts a word, after a space or another marker, opens a spoiler inside this one.
+    [TestCase("x ~!one ~!~two!~ three!~ y", "x one ~two three y")]
+    [TestCase("x ~!one ~!~two~!~ three!~ y", "x one ~two~ three y")]
+    [TestCase("x ~!~!~two!~ three!~ y", "x ~two three y")]
+    [TestCase("x ~!{Ending}~!~two!~ three!~ y", "x ~two three y")]
+    [TestCase("x ~!one ~!~!~two!~ three!~ four!~ y", "x one ~two three four y")]
+    [TestCase("x ~!one ~!two!~~!~three!~ four!~ y", "x one two~three four y")]
+    [TestCase("x ~!one\n~!~two!~ three!~ y", "~two three y")]
+    public void Process_NestedSpoilerStartingWithATilde_IsHiddenWhole(string input, string expectedRevealed)
+    {
+        var hidden = SpoilerHtmlProcessor.Process(input, reveal: false);
+
+        Assert.That(hidden, Does.Not.Contain("two").And.Not.Contain("three").And.EndWith(" y"));
+        Assert.That(SpoilerHtmlProcessor.Process(input, reveal: true), Does.EndWith(expectedRevealed));
+    }
+
+    // The tilde ends the text when a space follows it, even if one also comes before it.
+    [Test]
+    public void Process_SpoilerEndingInASeparateTilde_DoesNotHideTheTextAfterIt()
+    {
+        var hidden = SpoilerHtmlProcessor.Process("x ~!bye ~!~ public ~!other!~ y", reveal: false);
+
+        Assert.That(hidden, Does.Contain(" public ").And.Not.Contain("bye").And.Not.Contain("other"));
+    }
+
     // The same characters are openings in a row before text, and closings in a row after a tilde.
     [TestCase("a ~!~!secret!~!~ b ~!other!~ c", "secret b other")]
     [TestCase("a ~!~!~!secret!~!~!~ b ~!other!~ c", "secret b other")]
