@@ -199,6 +199,192 @@ public class DescriptionParserTests
         Assert.That(result.Prose, Does.Not.Contain("True Devil Fruit"));
     }
 
+    // ---- Labels, nesting and spoilers that outlive their line (#237) --------------------------------
+
+    [TestCase("~!{Ending} __Status:__ Dead!~\n__B:__ 2")]
+    [TestCase("~!{Ending}__Status:__ Dead\n!~\n__B:__ 2")]
+    public void Parse_LabelledSpoilerRow_IsStillAStatWithoutItsLabel(string input)
+    {
+        // The label sits where the stat's own bold marker was expected, so the row used to fail to
+        // parse and take every row after it into the prose.
+        var result = DescriptionParser.Parse(input);
+
+        Assert.That(result.Stats.Select(s => s.Label), Is.EqualTo(["Status", "B"]));
+        Assert.That(result.Stats[0].Value, Is.EqualTo("Dead"));
+        Assert.That(result.Stats[0].IsRowSpoiler, Is.True);
+        Assert.That(result.Stats[1].IsRowSpoiler, Is.False);
+        Assert.That(result.Prose, Is.Empty);
+    }
+
+    [Test]
+    public void Parse_LabelledSpoilerValue_LosesItsLabel()
+    {
+        var stat = DescriptionParser.Parse("__Status:__ ~!{Ending} Dead!~").Stats.Single();
+
+        Assert.That(stat.IsValueSpoiler, Is.True);
+        Assert.That(stat.Value, Is.EqualTo("Dead"));
+    }
+
+    [Test]
+    public void Parse_NestedSpoilerInsideABlock_DoesNotCloseTheBlock()
+    {
+        var result = DescriptionParser.Parse("~!__A:__ one ~!deep!~\n__B:__ two!~\n__C:__ three");
+
+        Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, true, false]));
+        Assert.That(result.Stats[1].Value, Is.EqualTo("two"));
+    }
+
+    [TestCase("~!__A:__ one\n__B:__ two!~ more\n__C:__ three", "two more")]
+    [TestCase("~!__A:__ one\n__B:__ two ~!{Deep} three!~!~\n__C:__ three", "two  three")]
+    public void Parse_RowInsideABlock_CarriesNoMarkers(string input, string value)
+    {
+        // The whole row is hidden, so markers inside it have no job left and would show once revealed.
+        var result = DescriptionParser.Parse(input);
+
+        Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, true, false]));
+        Assert.That(SpoilerHtmlProcessor.Process(result.Stats[1].Value, reveal: true), Is.EqualTo(value));
+    }
+
+    [Test]
+    public void Parse_ValueWithTwoSpoilers_IsNotOneBigSpoiler()
+    {
+        // Character 84769's shape. It starts with ~! and ends with !~, but they are different spoilers.
+        var stat = DescriptionParser.Parse("__Born:__ ~!Floor!~ or ~!Tower!~").Stats.Single();
+
+        Assert.That(stat.IsValueSpoiler, Is.False);
+        Assert.That(stat.HasSpoiler, Is.True);
+        Assert.That(stat.Value, Is.EqualTo("~!Floor!~ or ~!Tower!~"));
+    }
+
+    [Test]
+    public void Parse_ValueWhoseSpoilerClosesOnALaterLine_BelongsToTheProse()
+    {
+        // Character 154749's shape. Split between a stat and the prose, neither half has both markers
+        // and neither gets masked.
+        var result = DescriptionParser.Parse("__Species:__ Human\n__Abilities:__~! Regrows\nHeals\n!~\n\nProse.");
+
+        Assert.That(result.Stats.Select(s => s.Label), Is.EqualTo(["Species"]));
+        Assert.That(result.Prose, Does.StartWith("__Abilities:__~! Regrows"));
+        Assert.That(SpoilerHtmlProcessor.Process(result.Prose, reveal: false), Does.Not.Contain("Regrows").And.Not.Contain("Heals"));
+    }
+
+    [Test]
+    public void Parse_SpoilerBlockThatRunsFromStatsIntoProse_StaysHiddenInTheProse()
+    {
+        // The opening marker leaves with the stat row, so the prose half needs one of its own.
+        var result = DescriptionParser.Parse("~!__A:__ one\nSecret prose.!~\n\nPublic prose.");
+        var hidden = SpoilerHtmlProcessor.Process(result.Prose, reveal: false);
+
+        Assert.That(result.Stats.Single().IsRowSpoiler, Is.True);
+        Assert.That(hidden, Does.Not.Contain("Secret"));
+        Assert.That(hidden, Does.Contain("Public prose."));
+        Assert.That(hidden, Does.Not.Contain("!~"));
+    }
+
+    [Test]
+    public void Parse_SpoilerRowEndingInATilde_DoesNotMaskTheRowsAfterIt()
+    {
+        var result = DescriptionParser.Parse("~!__Alias:__ Nya~!~\n__Age:__ 19");
+
+        Assert.That(result.Stats.Select(s => s.Value), Is.EqualTo(["Nya~", "19"]));
+        Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, false]));
+    }
+
+    [TestCase("Prose.")]
+    [TestCase("Prose. ~!He dies!~ The end.")]
+    public void Parse_ValueWithAnOpeningMarkerNothingCloses_IsAnOrdinaryStat(string prose)
+    {
+        var result = DescriptionParser.Parse($"__Catchphrase:__ Nyaa~!\n__Age:__ 19\n\n{prose}");
+
+        Assert.That(result.Stats.Select(s => s.Value), Is.EqualTo(["Nyaa~!", "19"]));
+        Assert.That(result.Stats.Any(s => s.HasSpoiler), Is.False);
+        Assert.That(result.Prose, Is.EqualTo(prose));
+    }
+
+    [TestCase("~!__Status:__ Dead!~ (chapter 3)", "Dead (chapter 3)")]
+    [TestCase("~!__Status:__ Dead!~.", "Dead.")]
+    [TestCase("~!__Status:__ Dead!~!~", "Dead")]
+    public void Parse_SpoilerRowWithTextAfterItsClose_StaysAHiddenStat(string row, string value)
+    {
+        var result = DescriptionParser.Parse($"{row}\n__Age:__ 19");
+
+        Assert.That(result.Stats.Select(s => SpoilerHtmlProcessor.Process(s.Value, reveal: true)), Is.EqualTo([value, "19"]));
+        Assert.That(result.Stats.Select(s => s.IsRowSpoiler), Is.EqualTo([true, false]));
+        Assert.That(result.Prose, Is.Empty);
+    }
+
+    // Only one of the two open spoilers is ever closed, so all of it hides up to the last close, the
+    // same as it would if the text had never been split into rows and prose.
+    [TestCase("~!__A:__ one ~!two\nSecret one!~\nSecret two ~!three!~ after")]
+    [TestCase("__A:__ ~!one ~!two\nSecret one!~ after")]
+    // The inner spoiler opens with strikethrough on one line and closes on the next.
+    [TestCase("~!__A:__ one ~!~~two\nSecret one~~!~ Secret two!~ after")]
+    // Three levels: the markers put back must not read as closing each other.
+    [TestCase("~!__A:__ one ~!two ~!three\nSecret.!~!~!~ after")]
+    public void Parse_NestedSpoilerSplitAcrossLines_StaysHiddenInTheProse(string input)
+    {
+        var result = DescriptionParser.Parse(input);
+
+        var hidden = SpoilerHtmlProcessor.Process(result.Prose, reveal: false);
+
+        Assert.That(result.Stats.All(s => s.IsRowSpoiler), Is.True);
+        Assert.That(hidden, Does.EndWith("[spoiler]</span> after"));
+        Assert.That(hidden, Does.Not.Contain("Secret").And.Not.Contain("three"));
+    }
+
+    [TestCase("~!{Ending} __Status:__ Dead\nSecret prose.!~", "[Ending]")]
+    [TestCase("~!{Ending} __Status:__ Dead\n__Age:__ 19 ~!{Inner} x\nSecret prose.!~!~", "[Ending]")]
+    [TestCase("~!{First} __Status:__ Dead!~\n~!{Second} __Age:__ 19\nSecret prose.!~", "[Second]")]
+    public void Parse_LabelledBlockThatRunsIntoProse_KeepsItsLabelThere(string input, string chip)
+    {
+        var hidden = SpoilerHtmlProcessor.Process(DescriptionParser.Parse(input).Prose, reveal: false);
+
+        Assert.That(hidden, Does.Contain(chip).And.Not.Contain("Secret").And.Not.Contain("Inner"));
+    }
+
+    [TestCase("~!one ~!{Ending} two!~", "one  two")]
+    [TestCase("~!one ~!{Ending} two!~ three!~", "one  two three")]
+    public void Parse_ValueSpoilerWithAnotherInside_LosesEveryMarkerAndLabel(string value, string expected)
+    {
+        var stat = DescriptionParser.Parse($"__Status:__ {value}").Stats.Single();
+
+        Assert.That(stat.IsValueSpoiler, Is.True);
+        Assert.That(SpoilerHtmlProcessor.Process(stat.Value, reveal: true), Is.EqualTo(expected));
+    }
+
+    // "_Note:_secret" is not italic, so the text either side of a removed marker must not join up
+    // before the Markdown has been read.
+    [TestCase("__Status:__ ~!_Note:_~!secret!~!~")]
+    [TestCase("~!__Status:__ _Note:_~!secret!~!~")]
+    public void Parse_MarkdownNextToANestedMarker_StillRendersOnceRevealed(string input)
+    {
+        var stat = DescriptionParser.Parse(input).Stats.Single();
+
+        Assert.That(SpoilerHtmlProcessor.Process(stat.Value, reveal: true), Is.EqualTo("<i>Note:</i>secret"));
+    }
+
+    // Whether markers in a row are openings can depend on a close further down, so taking them out of
+    // the value has to look there too.
+    [TestCase("~!__A:__ one ~!~!{Ending} two\nSecret.!~!~!~")]
+    [TestCase("~!__A:__ one ~!~!{Ending} two\n__B:__ three!~!~!~")]
+    public void Parse_RowWhoseNestedSpoilersCloseOnALaterLine_CarriesNoMarkers(string input)
+    {
+        var stat = DescriptionParser.Parse(input).Stats[0];
+
+        Assert.That(SpoilerHtmlProcessor.Process(stat.Value, reveal: true), Is.EqualTo("one  two"));
+    }
+
+    [Test]
+    public void Parse_SpoilerRowThatNeverCloses_LeavesTheProseAndItsOwnSpoilersAlone()
+    {
+        const string prose = "Long public biography. ~!He dies!~ The end.";
+
+        var result = DescriptionParser.Parse($"~!__Alias:__ X\n\n{prose}");
+
+        Assert.That(result.Stats.Single().IsRowSpoiler, Is.True);
+        Assert.That(result.Prose, Is.EqualTo(prose));
+    }
+
     [Test]
     public void Parse_SpoilerBlockThatNeverCloses_StillKeepsItsRowsAsSpoilers()
     {

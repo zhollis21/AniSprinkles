@@ -389,6 +389,61 @@ public class StaffDetailsPageModelTests
         Assert.That(harness.Model.BioStats[0].ValueDisplay, Does.Not.Contain("!~"));
     }
 
+    // ---- Nested spoilers and bios without prose (#237) ----------------------------------------------
+
+    [Test]
+    public async Task BioProse_SpoilerWithSpoilersInside_IsHiddenToItsOwnEnd()
+    {
+        // Character 126156's shape: a whole section is one spoiler with smaller ones inside. Stopping
+        // at the first close printed the rest of the section.
+        var harness = new Harness();
+        harness.Returns(new Staff
+        {
+            Id = 42,
+            Description = "Public.\n\n~!# __Alias__\n\n__Family__\n~!Father: X!~\n\nSecret [name](https://anilist.co/character/1).!~\n\nAfter **all**.",
+        });
+
+        await harness.Model.LoadAsync(42);
+
+        Assert.That(harness.Model.BioProse, Does.StartWith("Public.<br><br><span"));
+        Assert.That(harness.Model.BioProse, Does.EndWith("[spoiler]</span><br><br>After <b>all</b>."));
+
+        harness.Model.ToggleSpoilersCommand.Execute(null);
+
+        Assert.That(harness.Model.BioProse, Does.Contain("<b>Family</b>"));
+        Assert.That(harness.Model.BioProse, Does.Contain("Secret <a href=\"https://anilist.co/character/1\">name</a>."));
+        Assert.That(harness.Model.BioProse, Does.Not.Contain("~!").And.Not.Contain("!~"));
+    }
+
+    [Test]
+    public async Task BioProse_LinkAfterAHiddenSpoiler_DoesNotSwallowTheChip()
+    {
+        var harness = new Harness();
+        harness.Returns(new Staff { Id = 42, Description = "~!Secret!~ and [Rachel](https://anilist.co/character/2)" });
+
+        await harness.Model.LoadAsync(42);
+
+        Assert.That(
+            harness.Model.BioProse,
+            Does.EndWith("[spoiler]</span> and <a href=\"https://anilist.co/character/2\">Rachel</a>"));
+    }
+
+    [TestCase("~!__Age:__ 190+!~", true)]
+    [TestCase("__Age:__ 19", false)]
+    [TestCase("Just prose.", true)]
+    [TestCase("", false)]
+    public async Task HasBioCard_WithoutProse_FollowsWhetherThereIsAnythingToReveal(string description, bool expected)
+    {
+        // Character 158750 is one hidden stat row and no prose. The reveal button lives in the bio
+        // card, so without the card the row could never be read.
+        var harness = new Harness();
+        harness.Returns(new Staff { Id = 42, Description = description });
+
+        await harness.Model.LoadAsync(42);
+
+        Assert.That(harness.Model.HasBioCard, Is.EqualTo(expected));
+    }
+
     private static Height HeightOf(double metric, string imperial) => new()
     {
         Min = new HeightValue { Metric = metric, Imperial = imperial },

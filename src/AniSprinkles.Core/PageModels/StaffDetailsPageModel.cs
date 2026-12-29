@@ -31,6 +31,7 @@ public partial class StaffDetailsPageModel : DetailsPageModelBase<Staff>
     [NotifyPropertyChangedFor(nameof(HasBioStats))]
     [NotifyPropertyChangedFor(nameof(BioProse))]
     [NotifyPropertyChangedFor(nameof(HasBioProse))]
+    [NotifyPropertyChangedFor(nameof(HasBioCard))]
     [NotifyPropertyChangedFor(nameof(IsDescriptionTruncated))]
     [NotifyPropertyChangedFor(nameof(HasSpoilers))]
     [NotifyPropertyChangedFor(nameof(BornStatDisplay))]
@@ -129,11 +130,13 @@ public partial class StaffDetailsPageModel : DetailsPageModelBase<Staff>
     public bool HasBioStats => _parsedDescription.Stats.Count > 0;
 
     public string BioProse =>
-        SpoilerHtmlProcessor.Process(
-            AniListMarkdownProcessor.Process(_parsedDescription.Prose),
-            IsShowingSpoilers);
+        SpoilerHtmlProcessor.Process(_parsedDescription.Prose, IsShowingSpoilers);
 
     public bool HasBioProse => !string.IsNullOrWhiteSpace(_parsedDescription.Prose);
+
+    // The reveal button lives in the bio card and works for the whole page, so the card has to be
+    // there for a spoiler anywhere on it, prose or not.
+    public bool HasBioCard => HasBioProse || HasSpoilers;
 
     // Measured on the rendered bio, not the raw markdown: the raw string counts link URLs as
     // visible text and contains no <br> by construction, so the heuristic would be reading a
@@ -352,7 +355,7 @@ public partial class StaffDetailsPageModel : DetailsPageModelBase<Staff>
             // partly a spoiler keeps its markers, so it gets the prose's inline [spoiler] chip.
             ValueDisplay = valueHidden
                 ? Bar(row.Value.Length, max: 24)
-                : SpoilerHtmlProcessor.Process(AniListMarkdownProcessor.Process(row.Value), IsShowingSpoilers),
+                : SpoilerHtmlProcessor.Process(row.Value, IsShowingSpoilers),
             IsLabelSpoilerHidden = labelHidden,
             IsValueSpoilerHidden = valueHidden,
         };
