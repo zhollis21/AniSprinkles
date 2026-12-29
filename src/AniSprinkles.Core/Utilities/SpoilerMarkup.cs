@@ -115,11 +115,12 @@ internal static class SpoilerMarkup
 
     /// <summary>Puts a <see cref="Seam"/> in place of every marker, along with the label an opening one carries.</summary>
     /// <param name="depth">How many spoilers were already open before <paramref name="text"/>.</param>
-    public static string RemoveMarkers(string text, int depth = 0)
+    /// <param name="following">The text after it, which can settle what a marker in it means.</param>
+    public static string RemoveMarkers(string text, int depth = 0, string following = "")
     {
         var result = new StringBuilder();
         var position = 0;
-        foreach (var marker in Scan(text, depth))
+        foreach (var marker in Scan(text + following, depth).TakeWhile(marker => marker.Start < text.Length))
         {
             result.Append(text, position, marker.Start - position).Append(Seam);
             position = marker.End;

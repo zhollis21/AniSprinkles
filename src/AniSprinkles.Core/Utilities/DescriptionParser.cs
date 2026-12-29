@@ -143,12 +143,12 @@ public static class DescriptionParser
         var isValueSpoiler = !isRowSpoiler && IsOneSpoiler(value);
         if (isValueSpoiler)
         {
-            value = RemoveMarkers(value, depth: 0);
+            value = RemoveMarkers(value, depth: 0, following);
         }
         else if (isRowSpoiler)
         {
             // The row is hidden as a whole, so markers left inside it have nothing more to say.
-            value = RemoveMarkers(value, Math.Max(1, openSpoilers.Depth));
+            value = RemoveMarkers(value, Math.Max(1, openSpoilers.Depth), following);
             if (value.Length == 0)
             {
                 return null;
@@ -167,8 +167,8 @@ public static class DescriptionParser
     }
 
     // A seam only matters between two pieces of text.
-    private static string RemoveMarkers(string value, int depth)
-        => SpoilerMarkup.RemoveMarkers(value, depth).Trim(' ', '\t', SpoilerMarkup.Seam);
+    private static string RemoveMarkers(string value, int depth, string following)
+        => SpoilerMarkup.RemoveMarkers(value, depth, following).Trim(' ', '\t', SpoilerMarkup.Seam);
 
     // One spoiler from end to end, as opposed to text that starts with one and ends with another.
     private static bool IsOneSpoiler(string text)

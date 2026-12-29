@@ -363,6 +363,17 @@ public class DescriptionParserTests
         Assert.That(SpoilerHtmlProcessor.Process(stat.Value, reveal: true), Is.EqualTo("<i>Note:</i>secret"));
     }
 
+    // Whether markers in a row are openings can depend on a close further down, so taking them out of
+    // the value has to look there too.
+    [TestCase("~!__A:__ one ~!~!{Ending} two\nSecret.!~!~!~")]
+    [TestCase("~!__A:__ one ~!~!{Ending} two\n__B:__ three!~!~!~")]
+    public void Parse_RowWhoseNestedSpoilersCloseOnALaterLine_CarriesNoMarkers(string input)
+    {
+        var stat = DescriptionParser.Parse(input).Stats[0];
+
+        Assert.That(SpoilerHtmlProcessor.Process(stat.Value, reveal: true), Is.EqualTo("one  two"));
+    }
+
     [Test]
     public void Parse_SpoilerRowThatNeverCloses_LeavesTheProseAndItsOwnSpoilersAlone()
     {
