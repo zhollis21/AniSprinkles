@@ -15,8 +15,8 @@ build and no rebuild between scenarios — you arm faults in the app you are alr
 # Break the next GetStudio call, then let it succeed on Retry
 pwsh .claude/skills/run-app/driver.ps1 fault GetStudio NotFound next
 
-# Every Discover call fails until cleared
-pwsh .claude/skills/run-app/driver.ps1 fault GetDiscoverSections ServiceOutage always
+# Every Discover row (and View All page) fails until cleared
+pwsh .claude/skills/run-app/driver.ps1 fault BrowseAnimePage ServiceOutage always
 
 # 4s of latency on any call, without failing it — opens the cancellation / debounce windows
 pwsh .claude/skills/run-app/driver.ps1 fault any delay next -delay 4000

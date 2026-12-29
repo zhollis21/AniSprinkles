@@ -282,6 +282,7 @@ or it may answer from another worktree's app.
 | `IncrementProgressPill` | the `+1 EP` / `+1` pill on a Watching / Rewatching card |
 | `FavoriteToggle` | the heart on the media, character, staff and studio details pages |
 | `RetryButton` | Try Again in `ErrorStateView`, on every page that shows one |
+| `DiscoverRowRetry` | the tap-to-retry message on a Discover row that failed; every row has one, hidden until then |
 | `SearchEntry` | the Search tab's text field |
 | `EntryAction_<action>` | a row of the long-press menu (`MediaListEntryAction`: `MoveToList`, `MarkCompleted`, `Remove`, …) |
 | `ListStatusOption_<status>` | a list in the Move to sheet and the details page's status dropdown (`MediaListStatus`: `Current`, `Paused`, …); `RemoveFromList` below them |

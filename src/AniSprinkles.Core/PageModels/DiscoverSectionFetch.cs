@@ -5,7 +5,7 @@ namespace AniSprinkles.PageModels;
 /// <summary>
 /// Fetches one BrowseAnime page for a Discover section — the single place that turns a
 /// <see cref="DiscoverSectionDefinition"/> into query arguments (season math, adult-toggle
-/// resolution, format pin). Shared by the Discover rows' Load More and the View All page so
+/// resolution, format pin). Shared by every page of the Discover rows and the View All page so
 /// the two paging paths can never drift apart.
 /// </summary>
 public static class DiscoverSectionFetch

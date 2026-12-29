@@ -41,23 +41,7 @@ public interface IAniListClient
     Task<(IReadOnlyList<BrowseMediaItem> Items, PageInfo? PageInfo)> SearchMediaPageAsync(
         string search, MediaKind? kind, bool? isAdult = false, int page = 1, int perPage = 20, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// All Discover sections' first pages in one aliased request (rate-limit friendly). Seasons are
-    /// computed by the caller via <c>AniListSeason</c>. <paramref name="filterAdult"/> false omits
-    /// the isAdult filter so 18+ titles may mix into the general sections;
-    /// <paramref name="includeAdultSections"/> requests the 18+ aliases (adult toggle on).
-    /// </summary>
-    Task<DiscoverSections> GetDiscoverSectionsAsync(
-        string currentSeason,
-        int currentSeasonYear,
-        string nextSeason,
-        int nextSeasonYear,
-        bool filterAdult,
-        bool includeAdultSections,
-        int perPage = 20,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>One browse page; powers the View All lists and the Discover rows' Load More.
+    /// <summary>One browse page; powers the View All lists and every page of the Discover rows.
     /// Null filters are omitted, not sent as null.</summary>
     Task<(IReadOnlyList<BrowseMediaItem> Items, PageInfo? PageInfo)> BrowseAnimePageAsync(
         string sort,

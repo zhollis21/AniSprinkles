@@ -104,6 +104,7 @@ public partial class DiscoverPage : ContentPage, IScrollsToTop
         base.OnDisappearing();
         _hasAppeared = false;
         _loadVersion++;
+        _viewModel?.PauseLoading();
     }
 
     // Re-tapping the Discover tab at its root (#200). No content view yet (error, still deferring) is a no-op.
@@ -150,6 +151,8 @@ public partial class DiscoverPage : ContentPage, IScrollsToTop
             _logger?.LogInformation(
                 "LOADEDHOST Discover attach (isError={IsError}, currentState={CurrentState})",
                 isError, _viewModel?.CurrentState);
+            // Ahead of the attach: the new view opens at the top, wherever the last one was scrolled to.
+            _viewModel?.ResetRowsInRange();
             LoadedContentHost.Content = view;
             _hasCreatedLoadedContent = true;
         }
@@ -161,6 +164,7 @@ public partial class DiscoverPage : ContentPage, IScrollsToTop
             HandlerHelper.DisconnectAll(LoadedContentHost.Content);
             LoadedContentHost.Content = null;
             _hasCreatedLoadedContent = false;
+            _viewModel?.ResetRowsInRange();
         }
     }
 

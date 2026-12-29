@@ -180,12 +180,7 @@ public sealed class CachingAniListClient : IAniListClient
         => _inner.SearchMediaPageAsync(search, kind, isAdult, page, perPage, cancellationToken);
 
     // Discover/browse stay uncached here: they carry the viewer's mediaListEntry state (mutations
-    // would stale it) and Discover already has its own TTL cache in DiscoverPageModel.
-    public Task<DiscoverSections> GetDiscoverSectionsAsync(
-        string currentSeason, int currentSeasonYear, string nextSeason, int nextSeasonYear,
-        bool filterAdult, bool includeAdultSections, int perPage = 20, CancellationToken cancellationToken = default)
-        => _inner.GetDiscoverSectionsAsync(currentSeason, currentSeasonYear, nextSeason, nextSeasonYear, filterAdult, includeAdultSections, perPage, cancellationToken);
-
+    // would stale it) and Discover already has its own per-row TTL cache in DiscoverPageModel.
     public Task<(IReadOnlyList<BrowseMediaItem> Items, PageInfo? PageInfo)> BrowseAnimePageAsync(
         string sort, string? status = null, string? season = null, int? seasonYear = null, bool? isAdult = null,
         string? format = null, int page = 1, int perPage = 25, CancellationToken cancellationToken = default)

@@ -342,9 +342,10 @@ Check candidate approaches against the conventions that actually bite here:
   details PageModels are transient. Getting this wrong produces state that leaks
   across navigations or is silently discarded. See `/project-architecture`.
 - **Navigation** — routes plus lightweight query params, never full objects.
-- **Rate-limit budget** — new AniList reads are expensive. Batch with GraphQL
-  aliases where you can, and be honest in the plan about how many requests an
-  approach adds. See `.claude/rules/anilist-api.md`.
+- **Rate-limit budget** — new AniList reads are expensive, and AniList charges per
+  `Page` or aliased root query, so batching with aliases saves round trips but no
+  budget. Be honest in the plan about how many units an approach adds. See
+  `.claude/rules/anilist-api.md`.
 - **CI fixture counterpart** — any new `IAniListClient` operation, new sort, or
   deeper page needs a recording, or the CI screenshot job fails with
   `FIXTURE MISS` (#134). Re-record with `tools/record-anilist-fixtures.cs`. Better
