@@ -21,7 +21,7 @@ public static class GraphQlFixtureKey
     /// <para>
     /// These are derived from the wall clock or from the viewer's current list, so they differ on
     /// every run and would make a recorded fixture unfindable the moment the calendar moved on.
-    /// <c>DiscoverSections</c> sends the current and next season plus their years (computed by
+    /// <c>BrowseAnime</c> sends the current or next season and its year (computed by
     /// <c>AniListSeason</c>), and <c>AiringSchedule</c> sends a unix-timestamp window plus the media
     /// ids drawn from the cached library. Keying on any of them would mean a fixture recorded in
     /// autumn stopped resolving in winter — the run would fail loudly rather than silently, but it
@@ -35,18 +35,13 @@ public static class GraphQlFixtureKey
     public static IReadOnlyDictionary<string, IReadOnlySet<string>> VolatileVariables { get; } =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
-            ["DiscoverSections"] = new HashSet<string>(StringComparer.Ordinal)
-            {
-                "season", "seasonYear", "nextSeason", "nextSeasonYear",
-            },
             ["AiringSchedule"] = new HashSet<string>(StringComparer.Ordinal)
             {
                 "mediaIds", "airingAfter", "airingBefore",
             },
-            // The Airing and Upcoming "View All" pages pin the current and next season the same way
-            // the Discover query does, so they go stale for the same reason. Dropping the season
-            // still leaves them distinguishable: Airing sends status RELEASING and Upcoming sends
-            // NOT_YET_RELEASED, and every other browse section sends no season at all. If a section
+            // Discover's Airing and Upcoming rows, and their View All pages, pin the current and next
+            // season. Dropping it still leaves them distinguishable: Airing sends status RELEASING,
+            // Upcoming sends NOT_YET_RELEASED, and every other section sends no season at all. If one
             // is ever added that differs from an existing one *only* by season, it would collide
             // onto one fixture — which is why that pair is spelled out here rather than left to be
             // rediscovered later.
@@ -70,12 +65,11 @@ public static class GraphQlFixtureKey
     /// <summary>
     /// The file a recording is stored under: the address plus the query's fingerprint.
     /// <para>
-    /// The query has to be part of the filename because variables alone do not identify a request.
-    /// <c>GetDiscoverSectionsAsync</c> is the proof: it sends two different documents — one with the
-    /// 18+ aliases, one without — under identical variables, because which document to send is a
-    /// caller decision rather than a GraphQL argument. Keyed on variables alone the two collapse onto
-    /// one file, the second silently overwrites the first, and replay then answers whichever query
-    /// the app sends with the other one's response.
+    /// The query has to be part of the filename because variables alone do not identify a request:
+    /// one operation can send different documents under identical variables when which one to send is
+    /// a caller decision rather than a GraphQL argument, as Discover did with its 18+ rows until #236.
+    /// Keyed on variables alone the two collapse onto one file, the second silently overwrites the
+    /// first, and replay then answers whichever query the app sends with the other one's response.
     /// </para>
     /// </summary>
     public static string FileName(string operationName, JsonNode? variables, string queryFingerprint)

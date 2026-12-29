@@ -46,54 +46,80 @@
              Infinite: nearing the end pages the row via the page model's LoadMoreSection command. -->
         <!-- Height fits a 2-line-title card snugly (170 cover + paddings + 2 title lines + badge);
              anything taller stretches every card's background into dead space at the bottom. -->
-        <CollectionView x:Name="Carousel"
-                        ItemsSource="{Binding Source={x:Reference SectionRoot}, Path=ItemsSource}"
-                        HeightRequest="242"
-                        ItemSizingStrategy="MeasureFirstItem"
-                        RemainingItemsThreshold="4"
-                        RemainingItemsThresholdReachedCommand="{Binding Source={x:Reference SectionRoot}, Path=LoadMoreCommand}"
-                        RemainingItemsThresholdReachedCommandParameter="{Binding Source={x:Reference SectionRoot}, Path=SectionKey}">
-            <CollectionView.ItemsLayout>
-                <LinearItemsLayout Orientation="Horizontal" ItemSpacing="10" />
-            </CollectionView.ItemsLayout>
-            <CollectionView.Footer>
-                <ActivityIndicator IsRunning="{Binding Source={x:Reference SectionRoot}, Path=IsLoadingMore}"
-                                   IsVisible="{Binding Source={x:Reference SectionRoot}, Path=IsLoadingMore}"
-                                   VerticalOptions="Center"
-                                   Margin="8,0,16,0" />
-            </CollectionView.Footer>
-            <CollectionView.ItemTemplate>
-                <DataTemplate x:DataType="models:BrowseMediaItem">
-                    <Border Style="{StaticResource CardStyle}" Padding="0" WidthRequest="130">
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Command="{Binding Source={x:Reference SectionRoot}, Path=NavigateCommand}"
-                                                  CommandParameter="{Binding}" />
-                            <!-- Same element as the tap, so they share one GestureDetector and no tap follows the long press (#171). -->
-                            <LongPressGestureRecognizer Command="{Binding Source={x:Reference SectionRoot}, Path=LongPressCommand}"
-                                                        CommandParameter="{Binding}" />
-                        </Border.GestureRecognizers>
-                        <VerticalStackLayout>
-                            <!-- On-list status pill lives inside CoverImage (top-left), shared with the
-                                 detail-page carousels — set ListStatusText/Color to light it up. -->
-                            <views:CoverImage Source="{Binding Node.CoverImage.Large}"
-                                              Format="{Binding Node.Format}"
-                                              ListStatusColor="{Binding ListStatusColor}"
-                                              ListStatusText="{Binding ListStatusDisplay}"
-                                              PlaceholderGlyph="{x:Static icons:FluentIconsRegular.MoviesAndTv24}" />
-                            <VerticalStackLayout Padding="8,6,8,8" Spacing="2">
-                                <Label Text="{Binding Node.DisplayTitle}"
-                                       Style="{StaticResource Caption1Strong}"
-                                       MaxLines="2"
-                                       LineBreakMode="TailTruncation" />
-                                <views:MetricBadgeView Glyph="{Binding MetricBadge.Glyph}"
-                                                       IconColor="{Binding MetricBadge.IconColor}"
-                                                       Text="{Binding MetricBadge.Text}"
-                                                       IsVisible="{Binding HasMetricBadge}" />
+        <Grid HeightRequest="242">
+            <CollectionView x:Name="Carousel"
+                            ItemsSource="{Binding Source={x:Reference SectionRoot}, Path=ItemsSource}"
+                            ItemSizingStrategy="MeasureFirstItem"
+                            RemainingItemsThreshold="4"
+                            RemainingItemsThresholdReachedCommand="{Binding Source={x:Reference SectionRoot}, Path=LoadMoreCommand}"
+                            RemainingItemsThresholdReachedCommandParameter="{Binding Source={x:Reference SectionRoot}, Path=SectionKey}">
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Horizontal" ItemSpacing="10" />
+                </CollectionView.ItemsLayout>
+                <CollectionView.Footer>
+                    <ActivityIndicator IsRunning="{Binding Source={x:Reference SectionRoot}, Path=IsLoadingMore}"
+                                       IsVisible="{Binding Source={x:Reference SectionRoot}, Path=IsLoadingMore}"
+                                       VerticalOptions="Center"
+                                       Margin="8,0,16,0" />
+                </CollectionView.Footer>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="models:BrowseMediaItem">
+                        <Border Style="{StaticResource CardStyle}" Padding="0" WidthRequest="130">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding Source={x:Reference SectionRoot}, Path=NavigateCommand}"
+                                                      CommandParameter="{Binding}" />
+                                <!-- Same element as the tap, so they share one GestureDetector and no tap follows the long press (#171). -->
+                                <LongPressGestureRecognizer Command="{Binding Source={x:Reference SectionRoot}, Path=LongPressCommand}"
+                                                            CommandParameter="{Binding}" />
+                            </Border.GestureRecognizers>
+                            <VerticalStackLayout>
+                                <!-- On-list status pill lives inside CoverImage (top-left), shared with the
+                                     detail-page carousels — set ListStatusText/Color to light it up. -->
+                                <views:CoverImage Source="{Binding Node.CoverImage.Large}"
+                                                  Format="{Binding Node.Format}"
+                                                  ListStatusColor="{Binding ListStatusColor}"
+                                                  ListStatusText="{Binding ListStatusDisplay}"
+                                                  PlaceholderGlyph="{x:Static icons:FluentIconsRegular.MoviesAndTv24}" />
+                                <VerticalStackLayout Padding="8,6,8,8" Spacing="2">
+                                    <Label Text="{Binding Node.DisplayTitle}"
+                                           Style="{StaticResource Caption1Strong}"
+                                           MaxLines="2"
+                                           LineBreakMode="TailTruncation" />
+                                    <views:MetricBadgeView Glyph="{Binding MetricBadge.Glyph}"
+                                                           IconColor="{Binding MetricBadge.IconColor}"
+                                                           Text="{Binding MetricBadge.Text}"
+                                                           IsVisible="{Binding HasMetricBadge}" />
+                                </VerticalStackLayout>
                             </VerticalStackLayout>
-                        </VerticalStackLayout>
-                    </Border>
-                </DataTemplate>
-            </CollectionView.ItemTemplate>
-        </CollectionView>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+
+            <!-- Over the empty carousel, so the row is the same height before and after it loads. -->
+            <ActivityIndicator IsRunning="{Binding Source={x:Reference SectionRoot}, Path=IsPlaceholder}"
+                               IsVisible="{Binding Source={x:Reference SectionRoot}, Path=IsPlaceholder}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+            <VerticalStackLayout AutomationId="DiscoverRowRetry"
+                                 IsVisible="{Binding Source={x:Reference SectionRoot}, Path=NeedsRetry}"
+                                 Spacing="4"
+                                 Padding="24"
+                                 HorizontalOptions="Center"
+                                 VerticalOptions="Center"
+                                 SemanticProperties.Description="{Binding Source={x:Reference SectionRoot}, Path=HeaderText, StringFormat='Retry loading {0}'}">
+                <VerticalStackLayout.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding Source={x:Reference SectionRoot}, Path=RetryCommand}"
+                                          CommandParameter="{Binding Source={x:Reference SectionRoot}, Path=SectionKey}" />
+                </VerticalStackLayout.GestureRecognizers>
+                <Label Text="Couldn't load this row"
+                       Style="{StaticResource Body2Strong}"
+                       HorizontalTextAlignment="Center" />
+                <Label Text="Tap to try again"
+                       Style="{StaticResource Caption1}"
+                       TextColor="{StaticResource Gray400}"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+        </Grid>
     </VerticalStackLayout>
 </ContentView>

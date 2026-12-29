@@ -89,7 +89,7 @@ Claude Code sessions have a Stop hook that runs whichever of these the change ca
 
 Concretely: two explicit properties beat packing state into one; a plain class beats a hand-rolled store; a straightforward projection beats a clever one; an injected seam beats reaching for a static. When a real constraint does force something awkward, say in a comment what the constraint was, so the next reader can tell whether it still applies — the `HapticFeedback` exception under Architecture and the `ConfigureAwait(true)` markers in `.claude/rules/maui-ui.md` are both this.
 
-Two standing exceptions, both documented (Architecture above, `.claude/rules/anilist-api.md`) rather than inferred: **testability** (logic that must be reachable from `tests/` belongs in Core behind a seam, even when that costs an interface) and the **AniList request budget** (batching Discover's rows into one aliased request is not premature cleverness, it is the rule). And when fixing a bug, the failing test comes first — see `.claude/rules/testing.md`.
+Two standing exceptions, both documented (Architecture above, `.claude/rules/anilist-api.md`) rather than inferred: **testability** (logic that must be reachable from `tests/` belongs in Core behind a seam, even when that costs an interface) and the **AniList request budget** (loading Discover's rows only as they near the screen is not premature cleverness, it is the rule). And when fixing a bug, the failing test comes first — see `.claude/rules/testing.md`.
 
 ## Project Conventions
 

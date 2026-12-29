@@ -70,26 +70,26 @@ public class GraphQlFixtureKeyTests
     // ── Clock-derived variables ──────────────────────────────────────
 
     [Test]
-    public void DiscoverSections_IgnoresTheSeasonAndYear()
+    public void BrowseAnime_IgnoresTheSeasonAndYear()
     {
         // The season comes from AniListSeason.Current(now). Keyed on, a fixture recorded in autumn
         // would stop resolving in winter — a CI failure with nothing to do with the code under test.
         var autumn = GraphQlFixtureKey.Derive(
-            "DiscoverSections",
-            Vars("""{"season":"FALL","seasonYear":2026,"nextSeason":"WINTER","nextSeasonYear":2027,"perPage":20}"""));
+            "BrowseAnime",
+            Vars("""{"status":"RELEASING","season":"FALL","seasonYear":2026,"perPage":25}"""));
         var winter = GraphQlFixtureKey.Derive(
-            "DiscoverSections",
-            Vars("""{"season":"WINTER","seasonYear":2027,"nextSeason":"SPRING","nextSeasonYear":2027,"perPage":20}"""));
+            "BrowseAnime",
+            Vars("""{"status":"RELEASING","season":"WINTER","seasonYear":2027,"perPage":25}"""));
 
         Assert.That(winter, Is.EqualTo(autumn));
     }
 
     [Test]
-    public void DiscoverSections_StillDistinguishesTheAdultFilter()
+    public void BrowseAnime_StillDistinguishesTheAdultFilter()
     {
         // Dropping the volatile names must not flatten the axis the canary contract depends on.
-        var sfw = GraphQlFixtureKey.Derive("DiscoverSections", Vars("""{"season":"FALL","isAdult":false}"""));
-        var unfiltered = GraphQlFixtureKey.Derive("DiscoverSections", Vars("""{"season":"FALL"}"""));
+        var sfw = GraphQlFixtureKey.Derive("BrowseAnime", Vars("""{"season":"FALL","isAdult":false}"""));
+        var unfiltered = GraphQlFixtureKey.Derive("BrowseAnime", Vars("""{"season":"FALL"}"""));
 
         Assert.That(unfiltered, Is.Not.EqualTo(sfw));
     }
@@ -140,8 +140,8 @@ public class GraphQlFixtureKeyTests
     {
         // "season" nested inside another object is a field of some other thing, not the clock-derived
         // argument. Stripping it everywhere would silently merge two genuinely different requests.
-        var first = GraphQlFixtureKey.Derive("DiscoverSections", Vars("""{"filter":{"season":"FALL"}}"""));
-        var second = GraphQlFixtureKey.Derive("DiscoverSections", Vars("""{"filter":{"season":"WINTER"}}"""));
+        var first = GraphQlFixtureKey.Derive("BrowseAnime", Vars("""{"filter":{"season":"FALL"}}"""));
+        var second = GraphQlFixtureKey.Derive("BrowseAnime", Vars("""{"filter":{"season":"WINTER"}}"""));
 
         Assert.That(second, Is.Not.EqualTo(first));
     }
@@ -178,26 +178,26 @@ public class GraphQlFixtureKeyTests
     [Test]
     public void TwoQueriesUnderIdenticalVariables_GetDifferentFiles()
     {
-        // GetDiscoverSectionsAsync is the case that forced this: it sends one document with the 18+
-        // aliases and one without, under identical variables, because which document to send is a
-        // caller decision rather than a GraphQL argument. Addressed on variables alone the two
+        // Discover's old batched query is the case that forced this: one document with the 18+ rows
+        // and one without, under identical variables, because which document to send was a caller
+        // decision rather than a GraphQL argument. Addressed on variables alone the two
         // collapse onto one file and the second silently overwrites the first — after which replay
         // answers whichever query the app sends with the other one's response.
         var variables = Vars("""{"perPage":20,"isAdult":false}""");
-        var withoutAdult = GraphQlFixtureKey.QueryFingerprint("query DiscoverSections { airing { id } }");
-        var withAdult = GraphQlFixtureKey.QueryFingerprint("query DiscoverSections { airing { id } adult { id } }");
+        var withoutAdult = GraphQlFixtureKey.QueryFingerprint("query BrowseAnime { airing { id } }");
+        var withAdult = GraphQlFixtureKey.QueryFingerprint("query BrowseAnime { airing { id } adult { id } }");
 
-        var plain = GraphQlFixtureKey.FileName("DiscoverSections", variables, withoutAdult);
-        var adult = GraphQlFixtureKey.FileName("DiscoverSections", variables, withAdult);
+        var plain = GraphQlFixtureKey.FileName("BrowseAnime", variables, withoutAdult);
+        var adult = GraphQlFixtureKey.FileName("BrowseAnime", variables, withAdult);
 
         Assert.That(adult, Is.Not.EqualTo(plain));
 
         // They still share an address, which is what lets a lookup find them both and choose.
         Assert.That(
-            GraphQlFixtureKey.Derive("DiscoverSections", variables),
-            Is.EqualTo(GraphQlFixtureKey.Derive("DiscoverSections", variables)));
-        Assert.That(plain, Does.StartWith(GraphQlFixtureKey.Derive("DiscoverSections", variables)));
-        Assert.That(adult, Does.StartWith(GraphQlFixtureKey.Derive("DiscoverSections", variables)));
+            GraphQlFixtureKey.Derive("BrowseAnime", variables),
+            Is.EqualTo(GraphQlFixtureKey.Derive("BrowseAnime", variables)));
+        Assert.That(plain, Does.StartWith(GraphQlFixtureKey.Derive("BrowseAnime", variables)));
+        Assert.That(adult, Does.StartWith(GraphQlFixtureKey.Derive("BrowseAnime", variables)));
     }
 
     [Test]

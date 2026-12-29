@@ -37,6 +37,15 @@ public partial class DiscoverSectionView : ContentView
     public static readonly BindableProperty IsLoadingMoreProperty =
         BindableProperty.Create(nameof(IsLoadingMore), typeof(bool), typeof(DiscoverSectionView), false);
 
+    public static readonly BindableProperty IsPlaceholderProperty =
+        BindableProperty.Create(nameof(IsPlaceholder), typeof(bool), typeof(DiscoverSectionView), false);
+
+    public static readonly BindableProperty NeedsRetryProperty =
+        BindableProperty.Create(nameof(NeedsRetry), typeof(bool), typeof(DiscoverSectionView), false);
+
+    public static readonly BindableProperty RetryCommandProperty =
+        BindableProperty.Create(nameof(RetryCommand), typeof(ICommand), typeof(DiscoverSectionView));
+
     public DiscoverSectionView()
     {
         InitializeComponent();
@@ -98,5 +107,26 @@ public partial class DiscoverSectionView : ContentView
     {
         get => (bool)GetValue(IsLoadingMoreProperty);
         set => SetValue(IsLoadingMoreProperty, value);
+    }
+
+    /// <summary>Shows the spinner that holds the row's place until its first page arrives.</summary>
+    public bool IsPlaceholder
+    {
+        get => (bool)GetValue(IsPlaceholderProperty);
+        set => SetValue(IsPlaceholderProperty, value);
+    }
+
+    /// <summary>Shows the tap-to-retry message in place of the cards.</summary>
+    public bool NeedsRetry
+    {
+        get => (bool)GetValue(NeedsRetryProperty);
+        set => SetValue(NeedsRetryProperty, value);
+    }
+
+    /// <summary>Invoked with <see cref="SectionKey"/> when the retry message is tapped.</summary>
+    public ICommand? RetryCommand
+    {
+        get => (ICommand?)GetValue(RetryCommandProperty);
+        set => SetValue(RetryCommandProperty, value);
     }
 }

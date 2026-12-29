@@ -159,22 +159,6 @@ public sealed class FaultInjectingAniListClient(
             ct => inner.SearchMediaPageAsync(search, kind, isAdult, page, perPage, ct),
             cancellationToken);
 
-    public Task<DiscoverSections> GetDiscoverSectionsAsync(
-        string currentSeason,
-        int currentSeasonYear,
-        string nextSeason,
-        int nextSeasonYear,
-        bool filterAdult,
-        bool includeAdultSections,
-        int perPage = 20,
-        CancellationToken cancellationToken = default)
-        => GateAsync(
-            nameof(GetDiscoverSectionsAsync),
-            ct => inner.GetDiscoverSectionsAsync(
-                currentSeason, currentSeasonYear, nextSeason, nextSeasonYear,
-                filterAdult, includeAdultSections, perPage, ct),
-            cancellationToken);
-
     public Task<(IReadOnlyList<BrowseMediaItem> Items, PageInfo? PageInfo)> BrowseAnimePageAsync(
         string sort,
         string? status = null,

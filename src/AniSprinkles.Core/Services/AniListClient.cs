@@ -170,51 +170,6 @@ public class AniListClient : IAniListClient
         return (MapBrowseItems(data.Page), MapPageInfo(data.Page?.PageInfo));
     }
 
-    public async Task<DiscoverSections> GetDiscoverSectionsAsync(
-        string currentSeason,
-        int currentSeasonYear,
-        string nextSeason,
-        int nextSeasonYear,
-        bool filterAdult,
-        bool includeAdultSections,
-        int perPage = 20,
-        CancellationToken cancellationToken = default)
-    {
-        // Token is optional — Discover is fully public; signed in additionally fills mediaListEntry.
-        var token = await _authService.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
-
-        // All sections ride ONE aliased request: the rate-limit handler serializes requests, so
-        // separate per-section fetches would queue behind each other on a degraded 30 req/min budget.
-        var data = await SendAsync<DiscoverSectionsData>(
-            "DiscoverSections",
-            includeAdultSections ? DiscoverSectionsWithAdultQuery : DiscoverSectionsQuery,
-            new
-            {
-                season = currentSeason,
-                seasonYear = currentSeasonYear,
-                nextSeason,
-                nextSeasonYear,
-                perPage,
-                // false = SFW only; null serializes away entirely, so the argument is "not provided"
-                // and 18+ titles may mix into the general sections (adult toggle on).
-                isAdult = filterAdult ? false : (bool?)null,
-            },
-            token,
-            cancellationToken).ConfigureAwait(false);
-
-        return new DiscoverSections
-        {
-            Airing = MapSectionPage(data.Airing),
-            Trending = MapSectionPage(data.Trending),
-            Top = MapSectionPage(data.Top),
-            TopMovies = MapSectionPage(data.Movies),
-            AllTimePopular = MapSectionPage(data.AllTimePopular),
-            Upcoming = MapSectionPage(data.Upcoming),
-            PopularAdult = MapSectionPage(data.Adult),
-            TopRatedAdult = MapSectionPage(data.TopRatedAdult),
-        };
-    }
-
     public async Task<(IReadOnlyList<BrowseMediaItem> Items, PageInfo? PageInfo)> BrowseAnimePageAsync(
         string sort,
         string? status = null,
@@ -1172,9 +1127,6 @@ public class AniListClient : IAniListClient
             .Select(m => new BrowseMediaItem { Node = MapRelatedMedia(m) })
             .ToList() ?? [];
 
-    private static DiscoverSectionPage MapSectionPage(BrowsePageDto? page) =>
-        page is null ? DiscoverSectionPage.Empty : new(MapBrowseItems(page), MapPageInfo(page.PageInfo));
-
     private static List<Studio> MapStudios(StudioConnectionDto? connection)
         => connection?.Edges?
             .Where(e => e.Node is not null)
@@ -1579,19 +1531,6 @@ public class AniListClient : IAniListClient
     {
         public PageInfoDto? PageInfo { get; set; }
         public List<RelatedMediaDto>? Media { get; set; }
-    }
-
-    // Property names must match the DiscoverSections query aliases (deserialization is case-insensitive).
-    private sealed class DiscoverSectionsData
-    {
-        public BrowsePageDto? Airing { get; set; }
-        public BrowsePageDto? Trending { get; set; }
-        public BrowsePageDto? Top { get; set; }
-        public BrowsePageDto? Movies { get; set; }
-        public BrowsePageDto? AllTimePopular { get; set; }
-        public BrowsePageDto? Upcoming { get; set; }
-        public BrowsePageDto? Adult { get; set; }         // 18+ pair: only present in the WithAdult query
-        public BrowsePageDto? TopRatedAdult { get; set; }
     }
 
     private sealed class Page
@@ -2104,52 +2043,6 @@ query Search($search: String!, $type: MediaType, $page: Int, $perPage: Int, $isA
   Page(page: $page, perPage: $perPage) {
     pageInfo { hasNextPage currentPage }
     media(type: $type, search: $search, isAdult: $isAdult, sort: [SEARCH_MATCH, ID]) { ...browseMedia }
-  }
-}" + BrowseMediaFragment;
-
-    // Aliases and sorts must stay in sync with DiscoverSectionDefinitions (badge keys + View All)
-    // and DiscoverSectionsData (deserialization property names). Each alias carries pageInfo so the
-    // Discover rows can be seeded as PaginatedSections (per-row infinite scroll via BrowseAnime).
-    private const string DiscoverSectionsQueryBody = @"
-query DiscoverSections($season: MediaSeason, $seasonYear: Int, $nextSeason: MediaSeason, $nextSeasonYear: Int, $perPage: Int, $isAdult: Boolean) {
-  airing: Page(page: 1, perPage: $perPage) {
-    pageInfo { hasNextPage currentPage }
-    media(type: ANIME, status: RELEASING, season: $season, seasonYear: $seasonYear, isAdult: $isAdult, sort: [POPULARITY_DESC, ID]) { ...browseMedia }
-  }
-  trending: Page(page: 1, perPage: $perPage) {
-    pageInfo { hasNextPage currentPage }
-    media(type: ANIME, isAdult: $isAdult, sort: [TRENDING_DESC, ID]) { ...browseMedia }
-  }
-  top: Page(page: 1, perPage: $perPage) {
-    pageInfo { hasNextPage currentPage }
-    media(type: ANIME, isAdult: $isAdult, sort: [SCORE_DESC, ID]) { ...browseMedia }
-  }
-  movies: Page(page: 1, perPage: $perPage) {
-    pageInfo { hasNextPage currentPage }
-    media(type: ANIME, format: MOVIE, isAdult: $isAdult, sort: [SCORE_DESC, ID]) { ...browseMedia }
-  }
-  allTimePopular: Page(page: 1, perPage: $perPage) {
-    pageInfo { hasNextPage currentPage }
-    media(type: ANIME, isAdult: $isAdult, sort: [POPULARITY_DESC, ID]) { ...browseMedia }
-  }
-  upcoming: Page(page: 1, perPage: $perPage) {
-    pageInfo { hasNextPage currentPage }
-    media(type: ANIME, status: NOT_YET_RELEASED, season: $nextSeason, seasonYear: $nextSeasonYear, isAdult: $isAdult, sort: [POPULARITY_DESC, ID]) { ...browseMedia }
-  }";
-
-    private const string DiscoverSectionsQuery = DiscoverSectionsQueryBody + @"
-}" + BrowseMediaFragment;
-
-    // Variant with the 18+ aliases, requested only when the adult toggle is on so SFW sessions
-    // never download 18+ covers. Verified live: 8 aliases stay under AniList's complexity limit.
-    private const string DiscoverSectionsWithAdultQuery = DiscoverSectionsQueryBody + @"
-  adult: Page(page: 1, perPage: $perPage) {
-    pageInfo { hasNextPage currentPage }
-    media(type: ANIME, isAdult: true, sort: [POPULARITY_DESC, ID]) { ...browseMedia }
-  }
-  topRatedAdult: Page(page: 1, perPage: $perPage) {
-    pageInfo { hasNextPage currentPage }
-    media(type: ANIME, isAdult: true, sort: [SCORE_DESC, ID]) { ...browseMedia }
   }
 }" + BrowseMediaFragment;
 
